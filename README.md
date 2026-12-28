@@ -260,8 +260,9 @@ Caveats
 
 - While waiting for SDL to initialize, the first call to any of XGameInput's exported functions is stalled and may take longer than usual.
 
-- Since Windows 10 the game controller input is automatically enabled/disabled by the system based on the application window focus.
-  If you would like to receive gamepad updates while the application is in the background, you should set the following env. var. `SDL_HINT_JOYSTICK_ALLOW_BACKGROUND_EVENTS=1`
+- Since Windows 10 the game controller input is automatically enabled/disabled by the system based on the application window focus. If you would like to receive gamepad updates while the application is in the background, you should set the following environment variable: `SDL_HINT_JOYSTICK_ALLOW_BACKGROUND_EVENTS=1`.
+  
+- SDL is statically linked to avoid conflicts like sharing the SDL event queue. The [SDL3_DYNAMIC_API](https://wiki.libsdl.org/SDL3/README-dynapi) environment variable can be used to load a newer or alternative SDL version at runtime.
 
 # Build
 
