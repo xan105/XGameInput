@@ -244,6 +244,10 @@ extern "C" {
         SDL_JoystickConnectionState ConnectionState = SDL_GetGamepadConnectionState(gamepad);
         if (ConnectionState == SDL_JOYSTICK_CONNECTION_WIRELESS) {
             pCapabilities->Flags |= XGAMEINPUT_IS_WIRELESS;
+        } 
+        else if (ConnectionState == SDL_JOYSTICK_CONNECTION_WIRED && pCapabilities->VendorId == 0x054C && pCapabilities->ProductId == 0x0BA0) { 
+            // Sony DUALSHOCK 4 USB Wireless Adaptor
+            pCapabilities->Flags |= XGAMEINPUT_IS_WIRELESS;
         }
 
         SDL_PropertiesID Properties = SDL_GetGamepadProperties(gamepad);
