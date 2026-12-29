@@ -24,8 +24,8 @@ namespace
     constexpr auto PollInterval = std::chrono::milliseconds(16);    // ~60 Hz while connected
     constexpr auto IdleInterval = std::chrono::milliseconds(250);   // Disconnected polling backs off to 250 ms.
     constexpr auto RumbleDuration = std::chrono::milliseconds(200);
-    constexpr WORD RumbleLeftMotor = 32000;
-    constexpr WORD RumbleRightMotor = 32000;
+    constexpr float RumbleLeftMotor = 0.48829f;
+    constexpr float RumbleRightMotor = 0.48829f;
 
     struct ButtonInfo
     {
@@ -62,7 +62,7 @@ namespace
         { XGAMEINPUT_BUTTON_MISC6,              "MISC6" }
     } };
 
-    void SetRumble(WORD leftMotor, WORD rightMotor)
+    void SetRumble(float leftMotor, float rightMotor)
     {
         XGAMEINPUT_VIBRATION vibration{};
         vibration.LeftMotorSpeed = leftMotor;
@@ -87,20 +87,20 @@ namespace
 
     void PrintState(const XGAMEINPUT_GAMEPAD& pad)
     {
-        // Rewrite the live status area in place.
         std::cout << "\r"
             << "Buttons: 0x"
             << std::hex << std::setw(4) << std::setfill('0')
             << pad.Buttons
+
             << std::dec << std::setfill(' ')
-            << " | LT: " << std::setw(3)
-            << static_cast<int>(pad.TriggerLeft)
-            << " RT: " << std::setw(3)
-            << static_cast<int>(pad.TriggerRight)
-            << " | LX: " << std::setw(6) << pad.StickLeftX
-            << " LY: " << std::setw(6) << pad.StickLeftY
-            << " | RX: " << std::setw(6) << pad.StickRightX
-            << " RY: " << std::setw(6) << pad.StickRightY
+            << std::fixed << std::setprecision(3)
+
+            << " | LT: " << std::setw(6) << pad.TriggerLeft
+            << " RT: " << std::setw(6) << pad.TriggerRight
+            << " | LX: " << std::setw(7) << pad.StickLeftX
+            << " LY: " << std::setw(7) << pad.StickLeftY
+            << " | RX: " << std::setw(7) << pad.StickRightX
+            << " RY: " << std::setw(7) << pad.StickRightY
             << "    " << std::flush;
     }
 
@@ -392,7 +392,7 @@ int main()
             // Exit
             if (gamepad.Buttons & XGAMEINPUT_BUTTON_GUIDE)
             {
-                SetRumble(0, 0);
+                SetRumble(0.0f, 0.0f);
                 rumbling = false;
                 std::cout << "\n[INFO] GUIDE button pressed. Force exiting.\n" << std::flush;
                 return 0;
@@ -437,7 +437,7 @@ int main()
             // Explicitly stop rumble when the duration expires.
             if (rumbling && std::chrono::steady_clock::now() >= rumbleEnd)
             {
-                SetRumble(0, 0);
+                SetRumble(0.0f, 0.0f);
                 rumbling = false;
             }
 
@@ -462,7 +462,7 @@ int main()
         {
             if (connected)
             {
-                SetRumble(0, 0);
+                SetRumble(0.0f, 0.0f);
                 rumbling = false;
                 connected = false;
                 previousButtons = 0;
