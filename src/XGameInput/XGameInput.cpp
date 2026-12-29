@@ -17,7 +17,7 @@ Mirror: https://download.xan105.com/InputFusion/Source%20code.zip
 #include "XGameInput.h"
 #include <SDL3/SDL.h>
 #include <unordered_map>
-#include <atomic>
+#include <algorithm>
 #include "../InputFusion.h"
 #include "../Gamepad/dualsense.h"
 
@@ -60,6 +60,21 @@ namespace {
         SDL_GAMEPAD_AXIS_LEFT_TRIGGER,
         SDL_GAMEPAD_AXIS_RIGHT_TRIGGER
     };
+
+    float NormalizeStick(SHORT value){
+        return value < 0 ? 
+               static_cast<float>(value) / -SDL_JOYSTICK_AXIS_MIN : 
+               static_cast<float>(value) / SDL_JOYSTICK_AXIS_MAX;
+    }
+
+    float NormalizeTrigger(SHORT value){
+        return static_cast<float>(value) / SDL_JOYSTICK_AXIS_MAX;
+    }
+    
+    Uint16 NormalizeVibration(float value){
+        value = std::clamp(value, 0.0f, 1.0f);
+        return static_cast<Uint16>(value * 65535.0f);
+    }
 }
 
 extern "C" {
@@ -77,9 +92,8 @@ extern "C" {
             return ERROR_DEVICE_NOT_CONNECTED;
         }
 
-        ZeroMemory(pGamepad, sizeof(XGAMEINPUT_GAMEPAD));
-
         SDL_UpdateGamepads();
+        ZeroMemory(pGamepad, sizeof(XGAMEINPUT_GAMEPAD));
 
         for (const auto& [sdl_button, button] : BUTTONS) {
             if (SDL_GetGamepadButton(gamepad, sdl_button)) {
@@ -90,22 +104,22 @@ extern "C" {
         for (const auto& sdl_axis : AXIS) {
             SHORT value = SDL_GetGamepadAxis(gamepad, sdl_axis);
             if (sdl_axis == SDL_GAMEPAD_AXIS_LEFTX) {
-                pGamepad->StickLeftX = value;
+                pGamepad->StickLeftX = NormalizeStick(value);
             }
             else if (sdl_axis == SDL_GAMEPAD_AXIS_LEFTY) {
-                pGamepad->StickLeftY = value;
+                pGamepad->StickLeftY = NormalizeStick(value);
             }
             else if (sdl_axis == SDL_GAMEPAD_AXIS_RIGHTX) {
-                pGamepad->StickRightX = value;
+                pGamepad->StickRightX = NormalizeStick(value);
             }
             else if (sdl_axis == SDL_GAMEPAD_AXIS_RIGHTY) {
-                pGamepad->StickRightY = value;
+                pGamepad->StickRightY = NormalizeStick(value);
             }
             else if (sdl_axis == SDL_GAMEPAD_AXIS_LEFT_TRIGGER) {
-                pGamepad->TriggerLeft = value;
+                pGamepad->TriggerLeft = NormalizeTrigger(value);
             }
             else if (sdl_axis == SDL_GAMEPAD_AXIS_RIGHT_TRIGGER) {
-                pGamepad->TriggerRight = value;
+                pGamepad->TriggerRight = NormalizeTrigger(value);
             }
         }
 
@@ -126,14 +140,14 @@ extern "C" {
 
         SDL_RumbleGamepad(
             gamepad,
-            pVibration->LeftMotorSpeed,
-            pVibration->RightMotorSpeed,
+            NormalizeVibration(pVibration->LeftMotorSpeed),
+            NormalizeVibration(pVibration->RightMotorSpeed),
             pVibration->Duration
         );
         SDL_RumbleGamepadTriggers(
             gamepad,
-            pVibration->LeftTriggerSpeed,
-            pVibration->RightTriggerSpeed,
+            NormalizeVibration(pVibration->LeftTriggerSpeed),
+            NormalizeVibration(pVibration->RightTriggerSpeed),
             pVibration->Duration
         );
         SDL_UpdateGamepads();
@@ -170,8 +184,8 @@ extern "C" {
             return ERROR_DEVICE_NOT_CONNECTED;
         }
 
-        ZeroMemory(pBatteryInfo, sizeof(XGAMEINPUT_BATTERY_INFORMATION));
         SDL_UpdateGamepads();
+        ZeroMemory(pBatteryInfo, sizeof(XGAMEINPUT_BATTERY_INFORMATION));
 
         int percent = -1;
         SDL_PowerState PowerState = SDL_GetGamepadPowerInfo(gamepad, &percent);
@@ -206,8 +220,8 @@ extern "C" {
             return ERROR_DEVICE_NOT_CONNECTED;
         }
 
-        ZeroMemory(pCapabilities, sizeof(XGAMEINPUT_CAPABILITIES));
         SDL_UpdateGamepads();
+        ZeroMemory(pCapabilities, sizeof(XGAMEINPUT_CAPABILITIES));
 
         pCapabilities->VendorId = SDL_GetGamepadVendor(gamepad);
         pCapabilities->ProductId = SDL_GetGamepadProduct(gamepad);
@@ -320,6 +334,7 @@ extern "C" {
             return ERROR_DEVICE_NOT_CONNECTED;
         }
 
+        SDL_UpdateGamepads();
         *pInputHandle = SDL_GetGamepadSteamHandle(gamepad);
 
         return ERROR_SUCCESS;
@@ -338,18 +353,17 @@ extern "C" {
             return ERROR_DEVICE_NOT_CONNECTED;
         }
 
+        SDL_UpdateGamepads();
+        ZeroMemory(pTouchPad, sizeof(XGAMEINPUT_TOUCHPAD));
+        pTouchPad->FingerCount = 0;
+        
         int fingers = SDL_GetNumGamepadTouchpadFingers(gamepad, static_cast<int>(TouchPadIndex));
-
         if (fingers < 0) {
             fingers = 0;
         }
-
         if (fingers > XGAMEINPUT_TOUCHPAD_MAX_FINGERS) {
             fingers = XGAMEINPUT_TOUCHPAD_MAX_FINGERS;
         }
-
-        ZeroMemory(pTouchPad, sizeof(XGAMEINPUT_TOUCHPAD));
-        pTouchPad->FingerCount = 0;
 
         for (int finger=0; finger < fingers; finger++ ) 
         {
@@ -389,10 +403,9 @@ extern "C" {
             return ERROR_DEVICE_NOT_CONNECTED;
         }
 
-        ZeroMemory(pSensors, sizeof(XGAMEINPUT_MOTION_SENSORS));
-
         SDL_UpdateGamepads();
-
+        ZeroMemory(pSensors, sizeof(XGAMEINPUT_MOTION_SENSORS));
+        
         struct Sensor {
             SDL_SensorType type;
             float* data;
@@ -437,9 +450,8 @@ extern "C" {
             return ERROR_DEVICE_NOT_CONNECTED;
         }
 
-        ZeroMemory(pCapSense, sizeof(XGAMEINPUT_CAPSENSE));
-
         SDL_UpdateGamepads();
+        ZeroMemory(pCapSense, sizeof(XGAMEINPUT_CAPSENSE));
 
         struct Sensor {
             SDL_GamepadCapSenseType type;

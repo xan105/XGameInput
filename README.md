@@ -37,6 +37,7 @@ This is the _"XInput2_0.dll"_ Microsoft never gave us.
     + Removed legacy and unsupported XInput APIs on modern versions of Windows.
     + Merged standard functions with their corresponding hidden `_Ex()` variants.
     + `XGameInputGetState()` returns the gamepad state directly (button press, axis and trigger values).
+    + Uses normalized floating-point values for analog inputs and vibration (e.g. `0.0f` to `1.0f`) instead of raw integers, making values easier to understand and work with.
        
   - **More connected controllers:** Increases the maximum number of supported controllers from `4` to `8`.
 

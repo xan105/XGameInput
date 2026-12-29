@@ -21,56 +21,61 @@ Mirror: https://download.xan105.com/InputFusion/Source%20code.zip
     #include <stdbool.h>
 #endif
 
+#ifndef ERROR_SUCCESS
+#define ERROR_SUCCESS                              0
+#endif
+#ifndef ERROR_BAD_ARGUMENTS
+#define ERROR_BAD_ARGUMENTS                        160
+#endif
+#ifndef ERROR_DEVICE_NOT_CONNECTED
+#define ERROR_DEVICE_NOT_CONNECTED                 1167
+#endif
+
 #define XGAMEINPUT_PLAYER_MAX                      8            // Maximum number of supported controllers.
 #define XGAMEINPUT_TOUCHPAD_MAX_FINGERS            5            // Maximum supported simultaneous fingers on a touchpad.
 #define XGAMEINPUT_MOTION_SENSORS_AXIS             3            // X,Y,Z
 
-#define XGAMEINPUT_GAMEPAD_AXIS_MAX                32767        // The largest value an axis can report.
-#define XGAMEINPUT_GAMEPAD_AXIS_MIN                -32768       // The smallest value an axis can report.
-#define XGAMEINPUT_GAMEPAD_TRIGGER_MAX             32767        // Triggers when fully pressed.
-#define XGAMEINPUT_GAMEPAD_TRIGGER_MIN             0            // Triggers when released.
+#define XGAMEINPUT_BUTTON_SOUTH                    (1u << 0)    // Bottom face button (e.g. Xbox A button, Playstation 🗙).
+#define XGAMEINPUT_BUTTON_EAST                     (1u << 1)    // Right face button (e.g. Xbox B button, Playstation ●).
+#define XGAMEINPUT_BUTTON_WEST                     (1u << 2)    // Left face button (e.g. Xbox X button, Playstation ■).
+#define XGAMEINPUT_BUTTON_NORTH                    (1u << 3)    // Top face button (e.g. Xbox Y button, Playstation ▲).
+#define XGAMEINPUT_BUTTON_SELECT                   (1u << 4)    // Also known as the "Back" button.
+#define XGAMEINPUT_BUTTON_GUIDE                    (1u << 5)    // The large, central button located in the middle of your controller. Often referred to as the Xbox button, the PlayStation/PS button, or the Steam button.
+#define XGAMEINPUT_BUTTON_START                    (1u << 6)
+#define XGAMEINPUT_BUTTON_LEFT_STICK               (1u << 7)    // Also known as "L3" on Playstation controller.
+#define XGAMEINPUT_BUTTON_RIGHT_STICK              (1u << 8)    // Also known as "R3" on Playstation controller.
+#define XGAMEINPUT_BUTTON_LEFT_SHOULDER            (1u << 9)    // Also known as "L1" on Playstation controller.
+#define XGAMEINPUT_BUTTON_RIGHT_SHOULDER           (1u << 10)   // Also known as "L2" on Playstation controller.
+#define XGAMEINPUT_BUTTON_DPAD_UP                  (1u << 11)
+#define XGAMEINPUT_BUTTON_DPAD_DOWN                (1u << 12)
+#define XGAMEINPUT_BUTTON_DPAD_LEFT                (1u << 13)
+#define XGAMEINPUT_BUTTON_DPAD_RIGHT               (1u << 14)
+#define XGAMEINPUT_BUTTON_RIGHT_PADDLE1            (1u << 15)   // Upper or primary paddle, under your right hand (e.g. Xbox Elite paddle P1, DualSense Edge RB button, Right Joy-Con SR button, Steam Controller R4 button).
+#define XGAMEINPUT_BUTTON_LEFT_PADDLE1             (1u << 16)   // Upper or primary paddle, under your left hand (e.g. Xbox Elite paddle P3, DualSense Edge LB button, Left Joy-Con SL button, Steam Controller L4 button).
+#define XGAMEINPUT_BUTTON_RIGHT_PADDLE2            (1u << 17)   // Lower or secondary paddle, under your right hand (e.g. Xbox Elite paddle P2, DualSense Edge right Fn button, Right Joy-Con SL button, Steam Controller R5 button).
+#define XGAMEINPUT_BUTTON_LEFT_PADDLE2             (1u << 18)   // Lower or secondary paddle, under your left hand (e.g. Xbox Elite paddle P4, DualSense Edge left Fn button, Left Joy-Con SR button, Steam Controller L5 button).
+#define XGAMEINPUT_BUTTON_TOUCHPAD                 (1u << 19)   // PS4/PS5 touchpad button.
+#define XGAMEINPUT_BUTTON_MISC1                    (1u << 20)   // Additional button (e.g. Xbox Series X share button, PS5 microphone button, Nintendo Switch Pro capture button, Steam Controller QAM button, Amazon Luna microphone button, Google Stadia capture button).
+#define XGAMEINPUT_BUTTON_MISC2                    (1u << 21)   // Additional button.
+#define XGAMEINPUT_BUTTON_MISC3                    (1u << 22)   // Additional button (e.g. Nintendo GameCube left trigger click).
+#define XGAMEINPUT_BUTTON_MISC4                    (1u << 23)   // Additional button (e.g. Nintendo GameCube right trigger click).
+#define XGAMEINPUT_BUTTON_MISC5                    (1u << 24)   // Additional button.
+#define XGAMEINPUT_BUTTON_MISC6                    (1u << 25)   // Additional button.
 
-#define XGAMEINPUT_GAMEPAD_LEFT_STICK_DEADZONE     7849         // (Optional) You may define your own dead zones for the sticks or you may use the provided deadzones values.
-#define XGAMEINPUT_GAMEPAD_RIGHT_STICK_DEADZONE    8689         // (Optional) You may define your own dead zones for the sticks or you may use the provided deadzones values.
-#define XGAMEINPUT_GAMEPAD_TRIGGER_THRESHOLD       3855         // (Optional) Value which a Trigger must be greater than to register as pressed. You may define your own value or you may use the provided value.
+#define XGAMEINPUT_IS_WIRELESS                     (1u << 0)    // The gamepad is connected wirelessly.
+#define XGAMEINPUT_HAS_RUMBLE                      (1u << 1)    // The gamepad is equipped with vibration motors.
+#define XGAMEINPUT_HAS_TRIGGER_RUMBLE              (1u << 2)    // The gamepad is equipped with impulse triggers.
+#define XGAMEINPUT_HAS_LED                         (1u << 3)    // The gamepad is equipped with a programmable LED (e.g. the light on the back of a PlayStation 4's DualShock 4 controller).
+#define XGAMEINPUT_HAS_PLAYER_LED                  (1u << 4)    // The gamepad is equipped with a LED to indicate the player number.
+#define XGAMEINPUT_HAS_TOUCHPAD                    (1u << 5)    // The gamepad is equipped with one or more touchpad.
+#define XGAMEINPUT_HAS_ACCEL                       (1u << 6)    // The gamepad is equipped with one or more accelerometer.
+#define XGAMEINPUT_HAS_GYRO                        (1u << 7)    // The gamepad is equipped with one or more gyroscope.
+#define XGAMEINPUT_HAS_CAPSENSE_STICK              (1u << 8)    // The gamepad is equipped with one or more capacitive sensor activated by touching the top of an analog stick.
+#define XGAMEINPUT_HAS_CAPSENSE_GRIP               (1u << 9)    // The gamepad is equipped with one or more capacitive sensor activated by gripping the handle of the controller (e.g. Steam controller Grip sense).
 
-#define XGAMEINPUT_BUTTON_SOUTH                   (1u << 0)     // Bottom face button (e.g. Xbox A button, Playstation 🗙).
-#define XGAMEINPUT_BUTTON_EAST                    (1u << 1)     // Right face button (e.g. Xbox B button, Playstation ●).
-#define XGAMEINPUT_BUTTON_WEST                    (1u << 2)     // Left face button (e.g. Xbox X button, Playstation ■).
-#define XGAMEINPUT_BUTTON_NORTH                   (1u << 3)     // Top face button (e.g. Xbox Y button, Playstation ▲).
-#define XGAMEINPUT_BUTTON_SELECT                  (1u << 4)     // Also known as the "Back" button.
-#define XGAMEINPUT_BUTTON_GUIDE                   (1u << 5)     // The large, central button located in the middle of your controller. Often referred to as the Xbox button, the PlayStation/PS button, or the Steam button.
-#define XGAMEINPUT_BUTTON_START                   (1u << 6)
-#define XGAMEINPUT_BUTTON_LEFT_STICK              (1u << 7)     // Also known as "L3" on Playstation controller.
-#define XGAMEINPUT_BUTTON_RIGHT_STICK             (1u << 8)     // Also known as "R3" on Playstation controller.
-#define XGAMEINPUT_BUTTON_LEFT_SHOULDER           (1u << 9)     // Also known as "L1" on Playstation controller.
-#define XGAMEINPUT_BUTTON_RIGHT_SHOULDER          (1u << 10)    // Also known as "L2" on Playstation controller.
-#define XGAMEINPUT_BUTTON_DPAD_UP                 (1u << 11)
-#define XGAMEINPUT_BUTTON_DPAD_DOWN               (1u << 12)
-#define XGAMEINPUT_BUTTON_DPAD_LEFT               (1u << 13)
-#define XGAMEINPUT_BUTTON_DPAD_RIGHT              (1u << 14)
-#define XGAMEINPUT_BUTTON_RIGHT_PADDLE1           (1u << 15)    // Upper or primary paddle, under your right hand (e.g. Xbox Elite paddle P1, DualSense Edge RB button, Right Joy-Con SR button, Steam Controller R4 button).
-#define XGAMEINPUT_BUTTON_LEFT_PADDLE1            (1u << 16)    // Upper or primary paddle, under your left hand (e.g. Xbox Elite paddle P3, DualSense Edge LB button, Left Joy-Con SL button, Steam Controller L4 button).
-#define XGAMEINPUT_BUTTON_RIGHT_PADDLE2           (1u << 17)    // Lower or secondary paddle, under your right hand (e.g. Xbox Elite paddle P2, DualSense Edge right Fn button, Right Joy-Con SL button, Steam Controller R5 button).
-#define XGAMEINPUT_BUTTON_LEFT_PADDLE2            (1u << 18)    // Lower or secondary paddle, under your left hand (e.g. Xbox Elite paddle P4, DualSense Edge left Fn button, Left Joy-Con SR button, Steam Controller L5 button).
-#define XGAMEINPUT_BUTTON_TOUCHPAD                (1u << 19)    // PS4/PS5 touchpad button.
-#define XGAMEINPUT_BUTTON_MISC1                   (1u << 20)    // Additional button (e.g. Xbox Series X share button, PS5 microphone button, Nintendo Switch Pro capture button, Steam Controller QAM button, Amazon Luna microphone button, Google Stadia capture button).
-#define XGAMEINPUT_BUTTON_MISC2                   (1u << 21)    // Additional button.
-#define XGAMEINPUT_BUTTON_MISC3                   (1u << 22)    // Additional button (e.g. Nintendo GameCube left trigger click).
-#define XGAMEINPUT_BUTTON_MISC4                   (1u << 23)    // Additional button (e.g. Nintendo GameCube right trigger click).
-#define XGAMEINPUT_BUTTON_MISC5                   (1u << 24)    // Additional button.
-#define XGAMEINPUT_BUTTON_MISC6                   (1u << 25)    // Additional button.
-
-#define XGAMEINPUT_IS_WIRELESS                    (1u << 0)     // The gamepad is connected wirelessly.
-#define XGAMEINPUT_HAS_RUMBLE                     (1u << 1)     // The gamepad is equipped with vibration motors.
-#define XGAMEINPUT_HAS_TRIGGER_RUMBLE             (1u << 2)     // The gamepad is equipped with impulse triggers.
-#define XGAMEINPUT_HAS_LED                        (1u << 3)     // The gamepad is equipped with a programmable LED (e.g. the light on the back of a PlayStation 4's DualShock 4 controller).
-#define XGAMEINPUT_HAS_PLAYER_LED                 (1u << 4)     // The gamepad is equipped with a LED to indicate the player number.
-#define XGAMEINPUT_HAS_TOUCHPAD                   (1u << 5)     // The gamepad is equipped with one or more touchpad.
-#define XGAMEINPUT_HAS_ACCEL                      (1u << 6)     // The gamepad is equipped with one or more accelerometer.
-#define XGAMEINPUT_HAS_GYRO                       (1u << 7)     // The gamepad is equipped with one or more gyroscope.
-#define XGAMEINPUT_HAS_CAPSENSE_STICK             (1u << 8)     // The gamepad is equipped with one or more capacitive sensor activated by touching the top of an analog stick.
-#define XGAMEINPUT_HAS_CAPSENSE_GRIP              (1u << 9)     // The gamepad is equipped with one or more capacitive sensor activated by gripping the handle of the controller (e.g. Steam controller Grip sense).
+#define XGAMEINPUT_GAMEPAD_LEFT_STICK_DEADZONE     0.23954f     // (Optional) You may define your own dead zones for the sticks or you may use the provided deadzones values.
+#define XGAMEINPUT_GAMEPAD_RIGHT_STICK_DEADZONE    0.26517f     // (Optional) You may define your own dead zones for the sticks or you may use the provided deadzones values.
+#define XGAMEINPUT_GAMEPAD_TRIGGER_THRESHOLD       0.11765f     // (Optional) Value which a Trigger must be greater than to register as pressed. You may define your own value or you may use the provided value.
 
 typedef enum _XGAMEINPUT_GAMEPAD_TYPE
 {
@@ -95,26 +100,26 @@ typedef enum _XGAMEINPUT_BATTERY_STATE
 typedef struct _XGAMEINPUT_GAMEPAD                              // Represents the current state of a controller (button press, axis and trigger values).
 {
     DWORD   Buttons;                                            // Bitmask of the device digital buttons. A set bit indicates that the corresponding button is pressed.
-    SHORT   TriggerLeft;                                        // The current value of the left trigger. The value is between 0 (released) and 32767 (fully pressed). 
+    float   TriggerLeft;                                        // The current normalized value of the left trigger. The value is between 0.0f (released) and 1.0f (fully pressed). 
                                                                 // (Optional) The constant `XGAMEINPUT_GAMEPAD_TRIGGER_THRESHOLD` may be used as the value which a Trigger must be greater than to register as pressed.
-    SHORT   TriggerRight;                                       // The current value of the right trigger. The value is between 0 (released) and 32767 (fully pressed). 
+    float   TriggerRight;                                       // The current normalized value of the right trigger. The value is between 0.0f (released) and 1.0f (fully pressed). 
                                                                 // (Optional) The constant `XGAMEINPUT_GAMEPAD_TRIGGER_THRESHOLD` may be used as the value which a Trigger must be greater than to register as pressed.
-    SHORT   StickLeftX;                                         // Left stick X-axis value. The value is between -32768 (left) and 32767 (right). A value of 0 is centered. 
-                                                                // (Optional) The constants `XGAMEINPUT_GAMEPAD_LEFT_STICK_DEADZONE` or `XGAMEINPUT_GAMEPAD_RIGHT_STICK_DEADZONE` may be used as a positive and negative value to filter a stick input.
-    SHORT   StickLeftY;                                         // Left stick Y-axis value. The value is between -32768 (up) and 32767 (down). A value of 0 is centered. 
-                                                                // (Optional) The constants `XGAMEINPUT_GAMEPAD_LEFT_STICK_DEADZONE` or `XGAMEINPUT_GAMEPAD_RIGHT_STICK_DEADZONE` may be used as a positive and negative value to filter a stick input.
-    SHORT   StickRightX;                                        // Right stick X-axis value. The value is between -32768 (left) and 32767 (right). A value of 0 is centered. 
-                                                                // (Optional) The constants `XGAMEINPUT_GAMEPAD_LEFT_STICK_DEADZONE` or `XGAMEINPUT_GAMEPAD_RIGHT_STICK_DEADZONE` may be used as a positive and negative value to filter a stick input.   
-    SHORT   StickRightY;                                        // Right stick Y-axis value. The value is between -32768 (up) and 32767 (down). A value of 0 is centered. 
-                                                                // (Optional) The constants `XGAMEINPUT_GAMEPAD_LEFT_STICK_DEADZONE` or `XGAMEINPUT_GAMEPAD_RIGHT_STICK_DEADZONE` may be used as a positive and negative value to filter a stick input.
+    float   StickLeftX;                                         // Left stick X-axis normalized value. The value is between -1.0f (left) and 1.0f (right). A value of 0.0f is centered. 
+                                                                // (Optional) The constants `XGAMEINPUT_GAMEPAD_LEFT_STICK_DEADZONE` may be used as a positive and negative value to filter a stick input.
+    float   StickLeftY;                                         // Left stick Y-axis normalized value. The value is between -1.0f (up) and 1.0f (down). A value of 0.0f is centered. 
+                                                                // (Optional) The constants `XGAMEINPUT_GAMEPAD_LEFT_STICK_DEADZONE` may be used as a positive and negative value to filter a stick input.
+    float   StickRightX;                                        // Right stick X-axis normalized value. The value is between -1.0f (left) and 1.0f (right). A value of 0.0f is centered. 
+                                                                // (Optional) The constants `XGAMEINPUT_GAMEPAD_RIGHT_STICK_DEADZONE` may be used as a positive and negative value to filter a stick input.   
+    float   StickRightY;                                        // Right stick Y-axis normalized value. The value is between -1.0f (up) and 1.0f (down). A value of 0.0f is centered. 
+                                                                // (Optional) The constants `XGAMEINPUT_GAMEPAD_RIGHT_STICK_DEADZONE` may be used as a positive and negative value to filter a stick input.
 } XGAMEINPUT_GAMEPAD, *PXGAMEINPUT_GAMEPAD;
 
 typedef struct _XGAMEINPUT_VIBRATION                            // Specifies motor speed levels of a controller.
 {
-    WORD    LeftMotorSpeed;                                     // Speed of the left motor. Valid values range from 0 through 65535. Zero signifies that the motor is not used at all, and 65535 signifies that the motor is used at 100 percent.
-    WORD    RightMotorSpeed;                                    // Speed of the right motor. Valid values range from 0 through 65535. Zero signifies that the motor is not used at all, and 65535 signifies that the motor is used at 100 percent.
-    WORD    LeftTriggerSpeed;                                   // Speed of the left trigger motor. Valid values range from 0 through 65535. Zero signifies that the motor is not used at all, and 65535 signifies that the motor is used at 100 percent.
-    WORD    RightTriggerSpeed;                                  // Speed of the right trigger motor. Valid values range from 0 through 65535. Zero signifies that the motor is not used at all, and 65535 signifies that the motor is used at 100 percent.
+    float    LeftMotorSpeed;                                    // Speed of the left motor, normalized 0 to 1. Zero signifies that the motor is not used at all, and 1.0f signifies that the motor is used at 100 percent.
+    float    RightMotorSpeed;                                   // Speed of the right motor, normalized 0 to 1. Zero signifies that the motor is not used at all, and 1.0f signifies that the motor is used at 100 percent.
+    float    LeftTriggerSpeed;                                  // Speed of the left trigger motor, normalized 0 to 1. Zero signifies that the motor is not used at all, and 1.0f signifies that the motor is used at 100 percent.
+    float    RightTriggerSpeed;                                 // Speed of the right trigger motor, normalized 0 to 1. Zero signifies that the motor is not used at all, and 1.0f signifies that the motor is used at 100 percent.
     DWORD   Duration;                                           // Duration of the motor in milliseconds. Use 0 for manual control meaning you handle the reset of the motor and the associated timing yourself.
 } XGAMEINPUT_VIBRATION, *PXGAMEINPUT_VIBRATION;
 
