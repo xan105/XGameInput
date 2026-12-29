@@ -23,7 +23,9 @@ extern HANDLE InputFusion_SDL_Init_Wait;
 extern HANDLE InputFusion_SDL_Quit_Wait;
 
 DWORD WINAPI InputFusion_Main(LPVOID lpReserved) {
-    SDL_SetLogPriorities(SDL_LOG_PRIORITY_ERROR);
+    #ifdef _DEBUG
+        SDL_SetLogPriorities(SDL_LOG_PRIORITY_DEBUG);
+    #endif
     InputFusion_SDL_SetHints();
     InputFusion_Detours_SetHooks();
     if (InputFusion_SDL_Init()) {
