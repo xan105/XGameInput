@@ -87,7 +87,8 @@ typedef enum _XGAMEINPUT_GAMEPAD_TYPE
     XGAMEINPUT_GAMEPAD_TYPE_PS4,
     XGAMEINPUT_GAMEPAD_TYPE_PS5,
     XGAMEINPUT_GAMEPAD_TYPE_SWITCH_PRO,
-    XGAMEINPUT_GAMEPAD_TYPE_STEAM
+    XGAMEINPUT_GAMEPAD_TYPE_STEAM,
+    XGAMEINPUT_GAMEPAD_TYPE_WII
 } XGAMEINPUT_GAMEPAD_TYPE;
 
 typedef enum _XGAMEINPUT_BATTERY_STATE
@@ -178,14 +179,13 @@ typedef struct _XGAMEINPUT_MOTION_SENSORS                       // Represents th
     float GyroRightRate;                                        // Gyroscope for right Joy-Con controller data rate (number of events per second).
 } XGAMEINPUT_MOTION_SENSORS, *PXGAMEINPUT_MOTION_SENSORS;
 
-/* SDL 3.6
 typedef struct _XGAMEINPUT_CAPSENSE                             // Represents the current state of the capacitive sensors.
 {
     bool StickLeft;                                             // Activated by touching the top of the analog left stick.
     bool StickRight;                                            // Activated by touching the top of the analog right stick.
     bool GripLeft;                                              // Activated by gripping the left handle of the controller.
     bool GripRight;                                             // Activated by gripping the right handle of the controller.
-} XGAMEINPUT_CAPSENSE, *PXGAMEINPUT_CAPSENSE;*/
+} XGAMEINPUT_CAPSENSE, *PXGAMEINPUT_CAPSENSE;
 
 // Dualsense (DS5)
 typedef enum _XGAMEINPUT_TRIGGER_EFFECT {
@@ -221,8 +221,7 @@ typedef uint32_t(XGAMEINPUT_API* XGameInputGetSteamHandle_t)(uint32_t PlayerInde
 typedef uint32_t(XGAMEINPUT_API* XGameInputSetLED_t)(uint32_t PlayerIndex, const XGAMEINPUT_GAMEPAD_LED* pRGB);
 typedef uint32_t(XGAMEINPUT_API* XGameInputGetTouchpad_t)(uint32_t PlayerIndex, uint32_t TouchPadIndex, XGAMEINPUT_TOUCHPAD* pTouchPad);
 typedef uint32_t(XGAMEINPUT_API* XGameInputGetMotionSensors_t)(uint32_t PlayerIndex, XGAMEINPUT_MOTION_SENSORS* pSensors);
-/* SDL 3.6
-typedef uint32_t(XGAMEINPUT_API* XGameInputGetCapSense_t)(uint32_t PlayerIndex, XGAMEINPUT_CAPSENSE* pCapSense);*/
+typedef uint32_t(XGAMEINPUT_API* XGameInputGetCapSense_t)(uint32_t PlayerIndex, XGAMEINPUT_CAPSENSE* pCapSense);
 typedef uint32_t(XGAMEINPUT_API* XGameInputSetTriggerEffect_t)(
     uint32_t PlayerIndex,
     XGAMEINPUT_TRIGGER_EFFECT trigger,
@@ -247,8 +246,7 @@ extern "C" {
     uint32_t XGAMEINPUT_API XGameInputSetLED(uint32_t PlayerIndex, const XGAMEINPUT_GAMEPAD_LED* pRGB);                                       // Update the specified controller's LED color.
     uint32_t XGAMEINPUT_API XGameInputGetTouchpad(uint32_t PlayerIndex, uint32_t TouchPadIndex, XGAMEINPUT_TOUCHPAD* pTouchPad);              // Retrieves the current state of the specified touchpad of the specified controller.
     uint32_t XGAMEINPUT_API XGameInputGetMotionSensors(uint32_t PlayerIndex, XGAMEINPUT_MOTION_SENSORS* pSensors);                            // Retrieves the current state of the motions sensors (accelerometer and gyroscope data) of the specified controller.
-    /* SDL 3.6
-    uint32_t XGAMEINPUT_API XGameInputGetCapSense(uint32_t PlayerIndex, XGAMEINPUT_CAPSENSE* pCapSense);*/                                    // Retrieves the current state of the capacitive sensors of the specified controller.
+    uint32_t XGAMEINPUT_API XGameInputGetCapSense(uint32_t PlayerIndex, XGAMEINPUT_CAPSENSE* pCapSense);                                      // Retrieves the current state of the capacitive sensors of the specified controller.
     uint32_t XGAMEINPUT_API XGameInputSetTriggerEffect(
         uint32_t PlayerIndex,
         XGAMEINPUT_TRIGGER_EFFECT trigger,

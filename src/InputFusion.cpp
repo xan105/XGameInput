@@ -34,14 +34,8 @@ void InputFusion_SDL_SetHints() {
     #ifdef _WIN32
         SDL_SetHint(SDL_HINT_JOYSTICK_DIRECTINPUT, "1");                // Dinput8
         SDL_SetHint(SDL_HINT_XINPUT_ENABLED, "1");                      // Xinput
-        SDL_SetHint(SDL_HINT_JOYSTICK_WGI, "1");                        // Windows.Gaming.Input (WinRT)
         SDL_SetHint(SDL_HINT_JOYSTICK_GAMEINPUT, "1");                  // GameInput
-        SDL_SetHint(SDL_HINT_JOYSTICK_RAWINPUT, "0");                   // RAW(Xbox controllers)
-                                                                        // Disabled for now cf : https://github.com/libsdl-org/SDL/issues/13047#issuecomment-2913284199
-        SDL_SetHint(SDL_HINT_JOYSTICK_RAWINPUT_CORRELATE_XINPUT, "1");  // RAW input pulls data from WGI/XInput providing better support for Xbox controllers                                                               
-        SDL_SetHint(SDL_HINT_JOYSTICK_THREAD, "1");                     // Xbox controllers RAW input (SDL is not running in the main thread)
     #endif
-
     SDL_SetHint(SDL_HINT_JOYSTICK_HIDAPI, "1");                         // HID
     SDL_SetHint(SDL_HINT_JOYSTICK_HIDAPI_PS3, "1");
     SDL_SetHint(SDL_HINT_JOYSTICK_HIDAPI_PS4, "1");
@@ -50,7 +44,7 @@ void InputFusion_SDL_SetHints() {
 
     // https://github.com/libsdl-org/SDL/pull/14353
     // Should be merged in SDL3 3.6
-    // SDL_SetHint(SDL_HINT_JOYSTICK_DSU, "1");                         // DualShock UDP (DS4Windows, BetterJoy, etc.)
+    //SDL_SetHint(SDL_HINT_JOYSTICK_DSU, "1");                         // DualShock UDP (DS4Windows, BetterJoy, etc.)
 }
 
 bool InputFusion_SDL_Init() {
@@ -83,14 +77,7 @@ void InputFusion_SDL_EventLoop() {
                     SDL_JoystickID id = event.gdevice.which;
                     SDL_Gamepad* gamepad = SDL_OpenGamepad(id);
                     if (gamepad != nullptr) {
-                        // Workaround for https://github.com/libsdl-org/SDL/issues/16261
-                        SDL_GamepadType type = SDL_GetGamepadType(gamepad);
-                        if (type == SDL_GAMEPAD_TYPE_PS4) {
-                            int index = SDL_GetGamepadPlayerIndex(gamepad);
-                            if (index == 0) {
-                                SDL_SetGamepadLED(gamepad, 0, 0, 64); // Blue (First Player)
-                            }
-                        }
+                        // Do Something
                     }
                     break;
                 }

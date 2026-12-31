@@ -93,7 +93,7 @@ XGAMEINPUT_VIBRATION vibration{};
 // Zero signifies that the motor is not used at all
 // and 1.0f signifies that the motor is used at 100 percent.
 
-vibration.LeftMotorSpeed    = 0.50f;  // 100% force
+vibration.LeftMotorSpeed    = 0.50f;  // 50% force
 vibration.RightMotorSpeed   = 0.25f;  // 25% force
 vibration.LeftTriggerSpeed  = 0.0f;   // Xbox Impulse trigger
 vibration.RightTriggerSpeed = 0.0f;   // Xbox Impulse trigger
@@ -172,7 +172,7 @@ XGameInputSetTriggerEffect(
 XGAMEINPUT_TOUCHPAD touchpad = {};
 DWORD result = XGameInputGetTouchpad(0, 0, &touchpad);
 if (result == XGAMEINPUT_SUCCESS) {
-    for (WORD i = 0; i < touchpad.FingerCount; ++i)
+    for (int i = 0; i < touchpad.FingerCount; ++i)
     {
         const XGAMEINPUT_TOUCHPAD_FINGER& finger = touchpad.Fingers[i];
         if (finger.Down)

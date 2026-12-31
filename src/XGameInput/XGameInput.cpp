@@ -250,9 +250,11 @@ extern "C" {
             case SDL_GAMEPAD_TYPE_NINTENDO_SWITCH_PRO:
                 pCapabilities->Type = XGAMEINPUT_GAMEPAD_TYPE_SWITCH_PRO;
                 break;
-            // SDL 3.6
-            /*case SDL_GAMEPAD_TYPE_STEAM:
-                    pCapabilities->Type = XGAMEINPUT_GAMEPAD_TYPE_STEAM;*/
+            case SDL_GAMEPAD_TYPE_STEAM:
+                    pCapabilities->Type = XGAMEINPUT_GAMEPAD_TYPE_STEAM;
+                break;
+           case SDL_GAMEPAD_TYPE_WII:
+                    pCapabilities->Type = XGAMEINPUT_GAMEPAD_TYPE_WII;
                 break;
             default:
                 pCapabilities->Type = XGAMEINPUT_GAMEPAD_TYPE_UNKNOWN;
@@ -303,17 +305,16 @@ extern "C" {
             pCapabilities->Flags |= XGAMEINPUT_HAS_GYRO;
         }
 
-        // SDL 3.6
-        /*if (SDL_GamepadHasCapSense(gamepad, SDL_GAMEPAD_CAPSENSE_LEFT_STICK) ||
+        if (SDL_GamepadHasCapSense(gamepad, SDL_GAMEPAD_CAPSENSE_LEFT_STICK) ||
             SDL_GamepadHasCapSense(gamepad, SDL_GAMEPAD_CAPSENSE_RIGHT_STICK)) 
         {
             pCapabilities->Flags |= XGAMEINPUT_HAS_CAPSENSE_STICK;
-        }*/
-        /*if (SDL_GamepadHasCapSense(gamepad, SDL_GAMEPAD_CAPSENSE_LEFT_GRIP) ||
+        }
+        if (SDL_GamepadHasCapSense(gamepad, SDL_GAMEPAD_CAPSENSE_LEFT_GRIP) ||
             SDL_GamepadHasCapSense(gamepad, SDL_GAMEPAD_CAPSENSE_RIGHT_GRIP))
         {
             pCapabilities->Flags |= XGAMEINPUT_HAS_CAPSENSE_GRIP;
-        }*/
+        }
 
         for (const auto& [sdl_button, button] : BUTTONS) {
             if (SDL_GamepadHasButton(gamepad, sdl_button)) {
@@ -446,7 +447,6 @@ extern "C" {
         return XGAMEINPUT_SUCCESS;
     }
 
-    /* SDL 3.6
     uint32_t XGAMEINPUT_API XGameInputGetCapSense(uint32_t PlayerIndex, XGAMEINPUT_CAPSENSE* pCapSense) {
         if (PlayerIndex >= XGAMEINPUT_PLAYER_MAX || pCapSense == nullptr) {
             return XGAMEINPUT_ERROR_BAD_ARGUMENTS;
@@ -482,7 +482,6 @@ extern "C" {
 
         return XGAMEINPUT_SUCCESS;
     }
-    */
 
     // NB: This code is at the moment still untested on real hardware as I unforunately do not yet own a DS5 controller.
     uint32_t XGAMEINPUT_API XGameInputSetTriggerEffect(uint32_t PlayerIndex, XGAMEINPUT_TRIGGER_EFFECT trigger, XGAMEINPUT_TRIGGER_EFFECT_MODE mode, const XGAMEINPUT_TRIGGER_EFFECT_PARAM* pEffectParam) {

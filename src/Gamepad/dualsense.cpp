@@ -23,6 +23,9 @@ NB: This code is at the moment still untested on real hardware as I unforunately
 
 namespace dualsense {
 
+    // SDL 3.6
+    // Added SDL_PROP_GAMEPAD_CONTAINER_ID_STRING to match a controller with its associated audio device, e.g. a DualSense controller connected over USB
+
     bool SetTriggerEffect(SDL_Gamepad *gamepad, uint8_t trigger_mask, const uint8_t effect[11]){
         if (gamepad == nullptr || effect == nullptr) {
             return false;
