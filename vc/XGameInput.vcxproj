@@ -24,6 +24,7 @@
   <ItemGroup>
     <ClCompile Include="..\src\detours.cpp" />
     <ClCompile Include="..\src\dllmain.cpp" />
+    <ClCompile Include="..\src\event.cpp" />
     <ClCompile Include="..\src\Gamepad\dualsense.cpp" />
     <ClCompile Include="..\src\InputFusion.cpp" />
     <ClCompile Include="..\src\XGameInput\XGameInput.cpp" />
@@ -34,6 +35,7 @@
   <ItemGroup>
     <ClInclude Include="..\src\detours.h" />
     <ClInclude Include="..\src\dllmain.h" />
+    <ClInclude Include="..\src\event.h" />
     <ClInclude Include="..\src\Gamepad\dualsense.h" />
     <ClInclude Include="..\src\InputFusion.h" />
     <ClInclude Include="..\src\resource.h" />

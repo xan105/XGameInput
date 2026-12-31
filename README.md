@@ -68,7 +68,7 @@ int main()
     {
       XGAMEINPUT_GAMEPAD gamepad{};
       result = XGameInputGetState(i, &gamepad);
-      if(result == ERROR_SUCCESS)
+      if(result == XGAMEINPUT_SUCCESS)
       {
           // Controller is connected
           
@@ -88,11 +88,15 @@ int main()
 
 ```cpp
 XGAMEINPUT_VIBRATION vibration{};
-// use any value between 0-65535 here
-vibration.LeftMotorSpeed    = 32000; 
-vibration.RightMotorSpeed   = 16000;
-vibration.LeftTriggerSpeed  = 0; // Xbox Impulse trigger
-vibration.RightTriggerSpeed = 0; // Xbox Impulse trigger
+
+// Values are normalized 0 to 1. 
+// Zero signifies that the motor is not used at all
+// and 1.0f signifies that the motor is used at 100 percent.
+
+vibration.LeftMotorSpeed    = 0.50f;  // 100% force
+vibration.RightMotorSpeed   = 0.25f;  // 25% force
+vibration.LeftTriggerSpeed  = 0.0f;   // Xbox Impulse trigger
+vibration.RightTriggerSpeed = 0.0f;   // Xbox Impulse trigger
 XGameInputSetState(i, &vibration);
 ```
 
@@ -167,7 +171,7 @@ XGameInputSetTriggerEffect(
 ```cpp
 XGAMEINPUT_TOUCHPAD touchpad = {};
 DWORD result = XGameInputGetTouchpad(0, 0, &touchpad);
-if (result == ERROR_SUCCESS) {
+if (result == XGAMEINPUT_SUCCESS) {
     for (WORD i = 0; i < touchpad.FingerCount; ++i)
     {
         const XGAMEINPUT_TOUCHPAD_FINGER& finger = touchpad.Fingers[i];
@@ -193,7 +197,7 @@ if (result == ERROR_SUCCESS) {
 DWORD playerIndex = 0;
 XGAMEINPUT_MOTION_SENSORS sensors{};
 
-if (XGameInputGetMotionSensors(playerIndex, &sensors) == ERROR_SUCCESS)
+if (XGameInputGetMotionSensors(playerIndex, &sensors) == XGAMEINPUT_SUCCESS)
 {
   printf("Accelerometer: X=%.3f Y=%.3f Z=%.3f (Rate: %.1f Hz)\n",
           sensors.Accel[0], // X
@@ -233,9 +237,7 @@ XGameInputSetLED(i, &rgb);
 
 ```cpp
 XGAMEINPUT_BATTERY_INFORMATION battery{};
-DWORD result = XGameInputGetBatteryInfo(i, &battery);
-if(result == ERROR_SUCCESS && 
-   battery.Percent >= 0 ) {
+if (XGameInputGetBatteryInfo(i, &battery) == XGAMEINPUT_SUCCESS) {
     printf("Battery: %d%%\n", battery.Percent);
 }
 ```

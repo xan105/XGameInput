@@ -47,6 +47,9 @@
     <ClCompile Include="..\src\Gamepad\dualsense.cpp">
       <Filter>Source Files\Gamepad</Filter>
     </ClCompile>
+    <ClCompile Include="..\src\event.cpp">
+      <Filter>Source Files</Filter>
+    </ClCompile>
   </ItemGroup>
   <ItemGroup>
     <None Include="..\src\XGameInput\XGameInput.def">
@@ -74,6 +77,9 @@
     </ClInclude>
     <ClInclude Include="..\src\Gamepad\dualsense.h">
       <Filter>Header Files\Gamepad</Filter>
+    </ClInclude>
+    <ClInclude Include="..\src\event.h">
+      <Filter>Header Files</Filter>
     </ClInclude>
   </ItemGroup>
 </Project>

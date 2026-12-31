@@ -193,7 +193,7 @@ namespace
         std::cout << "\n\n[INFO] Controller Capabilities\n"
             << "-----------------------------\n";
 
-        if (result != ERROR_SUCCESS)
+        if (result != XGAMEINPUT_SUCCESS)
         {
             std::cout << "[ERROR] XGameInputGetCapabilities failed: "
                 << result << '\n';
@@ -214,7 +214,8 @@ namespace
         PrintCapabilityFlags(caps.Flags);
 
         std::cout << "Buttons:        " << caps.nbrButtons << '\n'
-            << "Touchpads:      " << caps.nbrTouchPads << '\n'
+            << "Axis:           " << static_cast<unsigned>(caps.nbrAxis) << '\n'
+            << "Touchpads:      " << static_cast<unsigned>(caps.nbrTouchPads) << '\n'
             << "-----------------------------\n"
             << std::flush;
     }
@@ -241,7 +242,7 @@ namespace
         std::cout << "\n\n[INFO] Controller Battery\n"
             << "------------------------\n";
 
-        if (result != ERROR_SUCCESS)
+        if (result != XGAMEINPUT_SUCCESS)
         {
             std::cout << "[ERROR] XGameInputGetBatteryInfo failed: "
                 << result << '\n';
@@ -269,16 +270,16 @@ namespace
         XGAMEINPUT_TOUCHPAD touchpad{};
 
         if (XGameInputGetTouchpad(playerIndex, 0, &touchpad)
-            != ERROR_SUCCESS)
+            != XGAMEINPUT_SUCCESS)
         {
             return false;
         }
 
-        const WORD count = (std::min)(
+        const BYTE count = (std::min)(
             touchpad.FingerCount,
-            static_cast<WORD>(XGAMEINPUT_TOUCHPAD_MAX_FINGERS));
+            static_cast<BYTE>(XGAMEINPUT_TOUCHPAD_MAX_FINGERS));
 
-        for (WORD i = 0; i < count; ++i)
+        for (BYTE i = 0; i < count; ++i)
         {
             if (touchpad.Fingers[i].Down)
                 return true;
@@ -294,21 +295,21 @@ namespace
         const DWORD result =
             XGameInputGetTouchpad(playerIndex, 0, &touchpad);
 
-        if (result != ERROR_SUCCESS)
+        if (result != XGAMEINPUT_SUCCESS)
         {
             std::cout << "\rTouchpad: unavailable" << std::flush;
             return;
         }
 
-        const WORD count = (std::min)(
+        const BYTE count = (std::min)(
             touchpad.FingerCount,
-            static_cast<WORD>(XGAMEINPUT_TOUCHPAD_MAX_FINGERS));
+            static_cast<BYTE>(XGAMEINPUT_TOUCHPAD_MAX_FINGERS));
 
         std::cout << "\rTouchpad: ";
 
         bool anyFingerDown = false;
 
-        for (WORD i = 0; i < count; ++i)
+        for (BYTE i = 0; i < count; ++i)
         {
             const auto& finger = touchpad.Fingers[i];
 
@@ -336,7 +337,7 @@ namespace
         const DWORD result =
             XGameInputGetMotionSensors(playerIndex, &sensors);
 
-        if (result != ERROR_SUCCESS)
+        if (result != XGAMEINPUT_SUCCESS)
         {
             std::cout << "\rMotion sensors: unavailable\033[K" << std::flush;
             return;
@@ -380,7 +381,7 @@ int main()
     {
         XGAMEINPUT_GAMEPAD gamepad{};
         const DWORD result = XGameInputGetState(ControllerIndex, &gamepad);
-        if (result == ERROR_SUCCESS)
+        if (result == XGAMEINPUT_SUCCESS)
         {
             if (!connected)
             {

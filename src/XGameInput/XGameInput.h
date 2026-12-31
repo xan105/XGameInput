@@ -3,33 +3,35 @@ Copyright (c) Anthony Beaumont
 This source code is licensed under the GNU LESSER GENERAL PUBLIC LICENSE Version 3
 found in the LICENSE file in the root directory of this source tree.
 
-This file is based upon the original source code of
-[InputFusion](https://github.com/xan105/InputFusion)
-distributed under the GNU LESSER GENERAL PUBLIC LICENSE Version 3.
-
 XGameInput source: https://github.com/xan105/XGameInput.git
 Mirror: https://download.xan105.com/XGameInput/Source%20code.zip
 
-InputFusion source: https://github.com/xan105/InputFusion.git
-Mirror: https://download.xan105.com/InputFusion/Source%20code.zip
+Credits:
+--------
+This file is based upon the original source code of
+[InputFusion](https://github.com/xan105/InputFusion)
+distributed under the GNU LESSER GENERAL PUBLIC LICENSE Version 3.
 */
 
 #pragma once
-#define WIN32_LEAN_AND_MEAN
-#include <Windows.h>
+#include <stdint.h>
 #ifndef __cplusplus
     #include <stdbool.h>
 #endif
 
-#ifndef ERROR_SUCCESS
-#define ERROR_SUCCESS                              0
+#ifdef _WIN32
+    #ifdef _MSC_VER
+        #define XGAMEINPUT_API __stdcall
+    #else
+        #define XGAMEINPUT_API __attribute__((stdcall))
+    #endif
+#else
+    #define XGAMEINPUT_API
 #endif
-#ifndef ERROR_BAD_ARGUMENTS
-#define ERROR_BAD_ARGUMENTS                        160
-#endif
-#ifndef ERROR_DEVICE_NOT_CONNECTED
-#define ERROR_DEVICE_NOT_CONNECTED                 1167
-#endif
+
+#define XGAMEINPUT_SUCCESS                         0            // The operation completed successfully.
+#define XGAMEINPUT_ERROR_BAD_ARGUMENTS             160          // One or more arguments are not correct.
+#define XGAMEINPUT_ERROR_DEVICE_NOT_CONNECTED      1167         // The device is not connected.
 
 #define XGAMEINPUT_PLAYER_MAX                      8            // Maximum number of supported controllers.
 #define XGAMEINPUT_TOUCHPAD_MAX_FINGERS            5            // Maximum supported simultaneous fingers on a touchpad.
@@ -73,9 +75,8 @@ Mirror: https://download.xan105.com/InputFusion/Source%20code.zip
 #define XGAMEINPUT_HAS_CAPSENSE_STICK              (1u << 8)    // The gamepad is equipped with one or more capacitive sensor activated by touching the top of an analog stick.
 #define XGAMEINPUT_HAS_CAPSENSE_GRIP               (1u << 9)    // The gamepad is equipped with one or more capacitive sensor activated by gripping the handle of the controller (e.g. Steam controller Grip sense).
 
-#define XGAMEINPUT_GAMEPAD_LEFT_STICK_DEADZONE     0.23954f     // (Optional) You may define your own dead zones for the sticks or you may use the provided deadzones values.
-#define XGAMEINPUT_GAMEPAD_RIGHT_STICK_DEADZONE    0.26517f     // (Optional) You may define your own dead zones for the sticks or you may use the provided deadzones values.
-#define XGAMEINPUT_GAMEPAD_TRIGGER_THRESHOLD       0.11765f     // (Optional) Value which a Trigger must be greater than to register as pressed. You may define your own value or you may use the provided value.
+#define XGAMEINPUT_GAMEPAD_STICK_DEADZONE          0.05f        // (Optional) You may define your own deadzones for the sticks or you may use the provided deadzone value.
+#define XGAMEINPUT_GAMEPAD_TRIGGER_THRESHOLD       0.12f        // (Optional) Value which a Trigger must be greater than to register as pressed. You may define your own value or you may use the provided value.
 
 typedef enum _XGAMEINPUT_GAMEPAD_TYPE
 {
@@ -99,56 +100,57 @@ typedef enum _XGAMEINPUT_BATTERY_STATE
 
 typedef struct _XGAMEINPUT_GAMEPAD                              // Represents the current state of a controller (button press, axis and trigger values).
 {
-    DWORD   Buttons;                                            // Bitmask of the device digital buttons. A set bit indicates that the corresponding button is pressed.
+    uint32_t   Buttons;                                         // Bitmask of the device digital buttons. A set bit indicates that the corresponding button is pressed.
     float   TriggerLeft;                                        // The current normalized value of the left trigger. The value is between 0.0f (released) and 1.0f (fully pressed). 
                                                                 // (Optional) The constant `XGAMEINPUT_GAMEPAD_TRIGGER_THRESHOLD` may be used as the value which a Trigger must be greater than to register as pressed.
     float   TriggerRight;                                       // The current normalized value of the right trigger. The value is between 0.0f (released) and 1.0f (fully pressed). 
                                                                 // (Optional) The constant `XGAMEINPUT_GAMEPAD_TRIGGER_THRESHOLD` may be used as the value which a Trigger must be greater than to register as pressed.
     float   StickLeftX;                                         // Left stick X-axis normalized value. The value is between -1.0f (left) and 1.0f (right). A value of 0.0f is centered. 
-                                                                // (Optional) The constants `XGAMEINPUT_GAMEPAD_LEFT_STICK_DEADZONE` may be used as a positive and negative value to filter a stick input.
+                                                                // (Optional) The constant `XGAMEINPUT_GAMEPAD_STICK_DEADZONE` may be used as a positive and negative value to filter a stick input.
     float   StickLeftY;                                         // Left stick Y-axis normalized value. The value is between -1.0f (up) and 1.0f (down). A value of 0.0f is centered. 
-                                                                // (Optional) The constants `XGAMEINPUT_GAMEPAD_LEFT_STICK_DEADZONE` may be used as a positive and negative value to filter a stick input.
+                                                                // (Optional) The constant `XGAMEINPUT_GAMEPAD_STICK_DEADZONE` may be used as a positive and negative value to filter a stick input.
     float   StickRightX;                                        // Right stick X-axis normalized value. The value is between -1.0f (left) and 1.0f (right). A value of 0.0f is centered. 
-                                                                // (Optional) The constants `XGAMEINPUT_GAMEPAD_RIGHT_STICK_DEADZONE` may be used as a positive and negative value to filter a stick input.   
+                                                                // (Optional) The constant `XGAMEINPUT_GAMEPAD_STICK_DEADZONE` may be used as a positive and negative value to filter a stick input.   
     float   StickRightY;                                        // Right stick Y-axis normalized value. The value is between -1.0f (up) and 1.0f (down). A value of 0.0f is centered. 
-                                                                // (Optional) The constants `XGAMEINPUT_GAMEPAD_RIGHT_STICK_DEADZONE` may be used as a positive and negative value to filter a stick input.
+                                                                // (Optional) The constant `XGAMEINPUT_GAMEPAD_STICK_DEADZONE` may be used as a positive and negative value to filter a stick input.
 } XGAMEINPUT_GAMEPAD, *PXGAMEINPUT_GAMEPAD;
 
 typedef struct _XGAMEINPUT_VIBRATION                            // Specifies motor speed levels of a controller.
 {
-    float    LeftMotorSpeed;                                    // Speed of the left motor, normalized 0 to 1. Zero signifies that the motor is not used at all, and 1.0f signifies that the motor is used at 100 percent.
-    float    RightMotorSpeed;                                   // Speed of the right motor, normalized 0 to 1. Zero signifies that the motor is not used at all, and 1.0f signifies that the motor is used at 100 percent.
-    float    LeftTriggerSpeed;                                  // Speed of the left trigger motor, normalized 0 to 1. Zero signifies that the motor is not used at all, and 1.0f signifies that the motor is used at 100 percent.
-    float    RightTriggerSpeed;                                 // Speed of the right trigger motor, normalized 0 to 1. Zero signifies that the motor is not used at all, and 1.0f signifies that the motor is used at 100 percent.
-    DWORD   Duration;                                           // Duration of the motor in milliseconds. Use 0 for manual control meaning you handle the reset of the motor and the associated timing yourself.
+    float       LeftMotorSpeed;                                 // Speed of the left motor, normalized 0 to 1. Zero signifies that the motor is not used at all, and 1.0f signifies that the motor is used at 100 percent.
+    float       RightMotorSpeed;                                // Speed of the right motor, normalized 0 to 1. Zero signifies that the motor is not used at all, and 1.0f signifies that the motor is used at 100 percent.
+    float       LeftTriggerSpeed;                               // Speed of the left trigger motor, normalized 0 to 1. Zero signifies that the motor is not used at all, and 1.0f signifies that the motor is used at 100 percent.
+    float       RightTriggerSpeed;                              // Speed of the right trigger motor, normalized 0 to 1. Zero signifies that the motor is not used at all, and 1.0f signifies that the motor is used at 100 percent.
+    uint32_t    Duration;                                       // Duration of the motor in milliseconds. Use 0 for manual control meaning you handle the reset of the motor and the associated timing yourself.
 } XGAMEINPUT_VIBRATION, *PXGAMEINPUT_VIBRATION;
 
 typedef struct _XGAMEINPUT_GAMEPAD_LED                          // Specifies a gamepad's LED color. For gamepads with a single color LED, the maximum of the RGB values will be used as the LED brightness.
 {
-    BYTE    Red;                                                // The intensity of the red LED.
-    BYTE    Green;                                              // The intensity of the green LED.
-    BYTE    Blue;                                               // The intensity of the blue LED.
+    uint8_t    Red;                                             // The intensity of the red LED.
+    uint8_t    Green;                                           // The intensity of the green LED.
+    uint8_t    Blue;                                            // The intensity of the blue LED.
 } XGAMEINPUT_GAMEPAD_LED, *PXGAMEINPUT_GAMEPAD_LED;
 
 typedef struct _XGAMEINPUT_BATTERY_INFORMATION {                // Contains information on battery and charge state.
-  XGAMEINPUT_BATTERY_STATE  State;                              // The current battery state.
-  BYTE                      Percent;                            // The percentage of battery life left, between 0 and 100. -1 signifies that it was impossible to determine a value or there is no battery.
+  XGAMEINPUT_BATTERY_STATE     State;                           // The current battery state.
+  uint8_t                      Percent;                         // The percentage of battery life left, between 0 and 100. -1 signifies that it was impossible to determine a value or there is no battery.
 } XGAMEINPUT_BATTERY_INFORMATION, *PXGAMEINPUT_BATTERY_INFORMATION;
 
 typedef struct _XGAMEINPUT_CAPABILITIES                         // Describes the capabilities of a controller.
 {
-    XGAMEINPUT_GAMEPAD_TYPE Type;
-    WORD                    VendorId;                           // Identification number of the manufacturer or company behind the equipment.
-    WORD                    ProductId;                          // Identification number defined by the manufacturer itself, it identifies a specific model or variant of its product.
-    WORD                    ProductVersion;                     // Indicates the hardware or firmware revision of the device.
-    WORD                    Flags;                              // Features of the controller.
-    DWORD                   nbrButtons;                         // How many supported buttons are available on the device.
-    WORD                    nbrTouchPads;                       // How many touchpads are available on the device.
+    XGAMEINPUT_GAMEPAD_TYPE     Type;
+    uint16_t                    VendorId;                       // Identification number of the manufacturer or company behind the equipment.
+    uint16_t                    ProductId;                      // Identification number defined by the manufacturer itself, it identifies a specific model or variant of its product.
+    uint16_t                    ProductVersion;                 // Indicates the hardware or firmware revision of the device.
+    uint16_t                    Flags;                          // Features of the controller.
+    uint32_t                    nbrButtons;                     // How many supported buttons are available on the device.
+    uint8_t                     nbrAxis;                        // How many supported axis are available on the device.
+    uint8_t                     nbrTouchPads;                   // How many touchpads are available on the device.
 } XGAMEINPUT_CAPABILITIES, *PXGAMEINPUT_CAPABILITIES;
 
 typedef struct _XGAMEINPUT_TOUCHPAD_FINGER                      // Represents the current state of a finger on a touchpad.
 {
-    bool Down;                                                  // True if the finger is down, false otherwise.
+    bool  Down;                                                 // True if the finger is down, false otherwise.
     float X;                                                    // X position, normalized 0 to 1, with the origin in the upper left.
     float Y;                                                    // Y position, normalized 0 to 1, with the origin in the upper left.
     float Pressure;                                             // Pressure value.
@@ -156,8 +158,8 @@ typedef struct _XGAMEINPUT_TOUCHPAD_FINGER                      // Represents th
 
 typedef struct _XGAMEINPUT_TOUCHPAD                             // Represents the current state of a touchpad.
 {
-    WORD                        FingerCount;                              // The count represents the number of successfully queried finger slots, not the number of fingers currently touching the pad. Each slot's `Down` field tells you whether that finger is touching it.
-    XGAMEINPUT_TOUCHPAD_FINGER  Fingers[XGAMEINPUT_TOUCHPAD_MAX_FINGERS]; // Contains the current state of fingers of a touchpad.
+    uint8_t                     FingerCount;                               // The count represents the number of successfully queried finger slots, not the number of fingers currently touching the pad. Each slot's `Down` field tells you whether that finger is touching it.
+    XGAMEINPUT_TOUCHPAD_FINGER  Fingers[XGAMEINPUT_TOUCHPAD_MAX_FINGERS];  // Contains the current state of fingers of a touchpad.
 } XGAMEINPUT_TOUCHPAD, *PXGAMEINPUT_TOUCHPAD;
 
 typedef struct _XGAMEINPUT_MOTION_SENSORS                       // Represents the current accelerometer and gyroscope data of the sensors.
@@ -200,57 +202,64 @@ typedef enum _XGAMEINPUT_TRIGGER_EFFECT_MODE{                   // Offically rec
 } XGAMEINPUT_TRIGGER_EFFECT_MODE;
 
 typedef struct _XGAMEINPUT_TRIGGER_EFFECT_PARAM {
-  BYTE position;	                                            // Zone (position)	[0~9]: The trigger travel split into 10 zones. 0 is released, 9 is fully pressed. 
-  BYTE strength;	                                            // Resistance force [0~8]: 1 is barely there, 8 is the strongest the motor can push. 0 is same as Off mode.
-  BYTE amplitude;                                               // Amplitude	[0~8]: Vibration intensity. 0 is same as Off mode.
-  BYTE frequency;                                               // Frequency	[0~255]: Vibration frequency in Hz. 0 is same as Off mode.
-  BYTE start;                                                   // Position [2~7] where the stiffness of trigger start changing.
-  BYTE end;                                                     // Position [start+1~8] where the stiffness of trigger finish changing
+  uint8_t position;	                                            // Zone (position)	[0~9]: The trigger travel split into 10 zones. 0 is released, 9 is fully pressed. 
+  uint8_t strength;	                                            // Resistance force [0~8]: 1 is barely there, 8 is the strongest the motor can push. 0 is same as Off mode.
+  uint8_t amplitude;                                            // Amplitude	[0~8]: Vibration intensity. 0 is same as Off mode.
+  uint8_t frequency;                                            // Frequency	[0~255]: Vibration frequency in Hz. 0 is same as Off mode.
+  uint8_t start;                                                // Position [2~7] where the stiffness of trigger start changing.
+  uint8_t end;                                                  // Position [start+1~8] where the stiffness of trigger finish changing
 } XGAMEINPUT_TRIGGER_EFFECT_PARAM;
 
 // Common
-typedef DWORD(WINAPI* XGameInputGetState_t)(DWORD PlayerIndex, XGAMEINPUT_GAMEPAD* pGamepad);
-typedef DWORD(WINAPI* XGameInputSetState_t)(DWORD PlayerIndex, const XGAMEINPUT_VIBRATION* pVibration);
-typedef DWORD(WINAPI* XGameInputGetCapabilities_t)(DWORD PlayerIndex, XGAMEINPUT_CAPABILITIES* pCapabilities);
-typedef DWORD(WINAPI* XGameInputGetBatteryInfo_t)(DWORD PlayerIndex, XGAMEINPUT_BATTERY_INFORMATION *pBatteryInfo);
+typedef uint32_t(XGAMEINPUT_API* XGameInputGetState_t)(uint32_t PlayerIndex, XGAMEINPUT_GAMEPAD* pGamepad);
+typedef uint32_t(XGAMEINPUT_API* XGameInputSetState_t)(uint32_t PlayerIndex, const XGAMEINPUT_VIBRATION* pVibration);
+typedef uint32_t(XGAMEINPUT_API* XGameInputGetCapabilities_t)(uint32_t PlayerIndex, XGAMEINPUT_CAPABILITIES* pCapabilities);
+typedef uint32_t(XGAMEINPUT_API* XGameInputGetBatteryInfo_t)(uint32_t PlayerIndex, XGAMEINPUT_BATTERY_INFORMATION *pBatteryInfo);
 // Steam Input
-typedef DWORD(WINAPI* XGameInputGetSteamHandle_t)(DWORD PlayerIndex, UINT64* pInputHandle);
+typedef uint32_t(XGAMEINPUT_API* XGameInputGetSteamHandle_t)(uint32_t PlayerIndex, uint64_t* pInputHandle);
 // Hardware specific
-typedef DWORD(WINAPI* XGameInputSetLED_t)(DWORD PlayerIndex, const XGAMEINPUT_GAMEPAD_LED* pRGB);
-typedef DWORD(WINAPI* XGameInputGetTouchpad_t)(DWORD PlayerIndex, WORD TouchPadIndex, XGAMEINPUT_TOUCHPAD* pTouchPad);
-typedef DWORD(WINAPI* XGameInputGetMotionSensors_t)(DWORD PlayerIndex, XGAMEINPUT_MOTION_SENSORS* pSensors);
+typedef uint32_t(XGAMEINPUT_API* XGameInputSetLED_t)(uint32_t PlayerIndex, const XGAMEINPUT_GAMEPAD_LED* pRGB);
+typedef uint32_t(XGAMEINPUT_API* XGameInputGetTouchpad_t)(uint32_t PlayerIndex, uint32_t TouchPadIndex, XGAMEINPUT_TOUCHPAD* pTouchPad);
+typedef uint32_t(XGAMEINPUT_API* XGameInputGetMotionSensors_t)(uint32_t PlayerIndex, XGAMEINPUT_MOTION_SENSORS* pSensors);
 /* SDL 3.6
-typedef DWORD(WINAPI* XGameInputGetCapSense_t)(DWORD PlayerIndex, XGAMEINPUT_CAPSENSE* pCapSense);*/
-typedef DWORD(WINAPI* XGameInputSetTriggerEffect_t)(
-    DWORD PlayerIndex,
+typedef uint32_t(XGAMEINPUT_API* XGameInputGetCapSense_t)(uint32_t PlayerIndex, XGAMEINPUT_CAPSENSE* pCapSense);*/
+typedef uint32_t(XGAMEINPUT_API* XGameInputSetTriggerEffect_t)(
+    uint32_t PlayerIndex,
     XGAMEINPUT_TRIGGER_EFFECT trigger,
     XGAMEINPUT_TRIGGER_EFFECT_MODE mode,
     const XGAMEINPUT_TRIGGER_EFFECT_PARAM* pEffectParam);
+// Graceful shutdown (Linux or dynamic lib unloading)  
+typedef uint32_t(XGAMEINPUT_API* XGameInputShutdown_t)();
 
 #ifdef __cplusplus
 extern "C" {
 #endif
     // Common
-    DWORD WINAPI XGameInputGetState(DWORD PlayerIndex, XGAMEINPUT_GAMEPAD* pGamepad);                                           // Retrieves the current state of the specified controller.
-    DWORD WINAPI XGameInputSetState(DWORD PlayerIndex, const XGAMEINPUT_VIBRATION* pVibration);                                 // Sends data to the specified controller. This function is used to activate vibration motors.
-    DWORD WINAPI XGameInputGetCapabilities(DWORD PlayerIndex, XGAMEINPUT_CAPABILITIES* pCapabilities);                          // Retrieves the capabilities and features of the specified controller.
-    DWORD WINAPI XGameInputGetBatteryInfo(DWORD PlayerIndex, XGAMEINPUT_BATTERY_INFORMATION *pBatteryInfo);                     // Retrieves information on battery and charge state of the specified controller.
+    uint32_t XGAMEINPUT_API XGameInputGetState(uint32_t PlayerIndex, XGAMEINPUT_GAMEPAD* pGamepad);                                           // Retrieves the current state of the specified controller.
+    uint32_t XGAMEINPUT_API XGameInputSetState(uint32_t PlayerIndex, const XGAMEINPUT_VIBRATION* pVibration);                                 // Sends data to the specified controller. This function is used to activate vibration motors.
+    uint32_t XGAMEINPUT_API XGameInputGetCapabilities(uint32_t PlayerIndex, XGAMEINPUT_CAPABILITIES* pCapabilities);                          // Retrieves the capabilities and features of the specified controller.
+    uint32_t XGAMEINPUT_API XGameInputGetBatteryInfo(uint32_t PlayerIndex, XGAMEINPUT_BATTERY_INFORMATION *pBatteryInfo);                     // Retrieves information on battery and charge state of the specified controller.
     
     // Steam Input
-    DWORD WINAPI XGameInputGetSteamHandle(DWORD PlayerIndex, UINT64* pInputHandle);                                             // Returns an `InputHandle_t` for the specified controller that can be used with the Steam Input API.
+    uint32_t XGAMEINPUT_API XGameInputGetSteamHandle(uint32_t PlayerIndex, uint64_t* pInputHandle);                                           // Returns an `InputHandle_t` for the specified controller that can be used with the Steam Input API.
     
     // Hardware specific
-    DWORD WINAPI XGameInputSetLED(DWORD PlayerIndex, const XGAMEINPUT_GAMEPAD_LED* pRGB);                                       // Update the specified controller's LED color.
-    DWORD WINAPI XGameInputGetTouchpad(DWORD PlayerIndex, WORD TouchPadIndex, XGAMEINPUT_TOUCHPAD* pTouchPad);                  // Retrieves the current state of the specified touchpad of the specified controller.
-    DWORD WINAPI XGameInputGetMotionSensors(DWORD PlayerIndex, XGAMEINPUT_MOTION_SENSORS* pSensors);                            // Retrieves the current state of the motions sensors (accelerometer and gyroscope data) of the specified controller.
+    uint32_t XGAMEINPUT_API XGameInputSetLED(uint32_t PlayerIndex, const XGAMEINPUT_GAMEPAD_LED* pRGB);                                       // Update the specified controller's LED color.
+    uint32_t XGAMEINPUT_API XGameInputGetTouchpad(uint32_t PlayerIndex, uint32_t TouchPadIndex, XGAMEINPUT_TOUCHPAD* pTouchPad);              // Retrieves the current state of the specified touchpad of the specified controller.
+    uint32_t XGAMEINPUT_API XGameInputGetMotionSensors(uint32_t PlayerIndex, XGAMEINPUT_MOTION_SENSORS* pSensors);                            // Retrieves the current state of the motions sensors (accelerometer and gyroscope data) of the specified controller.
     /* SDL 3.6
-    DWORD WINAPI XGameInputGetCapSense(DWORD PlayerIndex, XGAMEINPUT_CAPSENSE* pCapSense);*/                                      // Retrieves the current state of the capacitive sensors of the specified controller.
-    DWORD WINAPI XGameInputSetTriggerEffect(
-        DWORD PlayerIndex,
+    uint32_t XGAMEINPUT_API XGameInputGetCapSense(uint32_t PlayerIndex, XGAMEINPUT_CAPSENSE* pCapSense);*/                                    // Retrieves the current state of the capacitive sensors of the specified controller.
+    uint32_t XGAMEINPUT_API XGameInputSetTriggerEffect(
+        uint32_t PlayerIndex,
         XGAMEINPUT_TRIGGER_EFFECT trigger,
         XGAMEINPUT_TRIGGER_EFFECT_MODE mode,
-        const XGAMEINPUT_TRIGGER_EFFECT_PARAM* pEffectParam);                                                                   // Dualsense (DS5) only | Send a trigger effect to the specified trigger on the specified controller.   
-                                                                                                                                // pEffectParam can be null when mode is off.
+        const XGAMEINPUT_TRIGGER_EFFECT_PARAM* pEffectParam);                                                                                 // Dualsense (DS5) only | Send a trigger effect to the specified trigger on the specified controller.   
+                                                                                                                                              // pEffectParam can be null when mode is off.
+    // Graceful shutdown (Linux or dynamic lib unloading)
+    uint32_t XGAMEINPUT_API XGameInputShutdown();                                                                                             // Shutdown and clean up XGameInput event loop and associated subsystems.
+                                                                                                                                              // Call this before dynamically unloading the library or when running on Linux.
+                                                                                                                                              // On Windows, this is handled automatically when `ExitProcess()` is called.                                                                                                              
+                                                                                                                                
 #ifdef __cplusplus
 }
 #endif

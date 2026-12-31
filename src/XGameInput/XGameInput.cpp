@@ -3,15 +3,14 @@ Copyright (c) Anthony Beaumont
 This source code is licensed under the GNU LESSER GENERAL PUBLIC LICENSE Version 3
 found in the LICENSE file in the root directory of this source tree.
 
-This file is based upon the original source code of
-[InputFusion](https://github.com/xan105/InputFusion)
-distributed under the GNU LESSER GENERAL PUBLIC LICENSE Version 3.
-
 XGameInput source: https://github.com/xan105/XGameInput.git
 Mirror: https://download.xan105.com/XGameInput/Source%20code.zip
 
-InputFusion source: https://github.com/xan105/InputFusion.git
-Mirror: https://download.xan105.com/InputFusion/Source%20code.zip
+Credits:
+--------
+This file is based upon the original source code of
+[InputFusion](https://github.com/xan105/InputFusion)
+distributed under the GNU LESSER GENERAL PUBLIC LICENSE Version 3.
 */
 
 #include "XGameInput.h"
@@ -23,7 +22,7 @@ Mirror: https://download.xan105.com/InputFusion/Source%20code.zip
 
 namespace {
 
-    const std::unordered_map<SDL_GamepadButton, DWORD> BUTTONS = {
+    const std::unordered_map<SDL_GamepadButton, uint32_t> BUTTONS = {
         { SDL_GAMEPAD_BUTTON_SOUTH, XGAMEINPUT_BUTTON_SOUTH },
         { SDL_GAMEPAD_BUTTON_EAST, XGAMEINPUT_BUTTON_EAST },
         { SDL_GAMEPAD_BUTTON_WEST, XGAMEINPUT_BUTTON_WEST },
@@ -61,39 +60,39 @@ namespace {
         SDL_GAMEPAD_AXIS_RIGHT_TRIGGER
     };
 
-    float NormalizeStick(SHORT value){
+    float NormalizeStick(int16_t value){
         return value < 0 ? 
                static_cast<float>(value) / -SDL_JOYSTICK_AXIS_MIN : 
                static_cast<float>(value) / SDL_JOYSTICK_AXIS_MAX;
     }
 
-    float NormalizeTrigger(SHORT value){
+    float NormalizeTrigger(int16_t value){
         return static_cast<float>(value) / SDL_JOYSTICK_AXIS_MAX;
     }
     
-    Uint16 NormalizeVibration(float value){
+    uint16_t NormalizeVibration(float value){
         value = std::clamp(value, 0.0f, 1.0f);
-        return static_cast<Uint16>(value * 65535.0f);
+        return static_cast<uint16_t>(value * 65535.0f);
     }
 }
 
 extern "C" {
 
-    DWORD WINAPI XGameInputGetState(DWORD PlayerIndex, XGAMEINPUT_GAMEPAD* pGamepad) {
+    uint32_t XGAMEINPUT_API XGameInputGetState(uint32_t PlayerIndex, XGAMEINPUT_GAMEPAD* pGamepad) {
 
         if (PlayerIndex >= XGAMEINPUT_PLAYER_MAX || pGamepad == nullptr) {
-            return ERROR_BAD_ARGUMENTS;
+            return XGAMEINPUT_ERROR_BAD_ARGUMENTS;
         }
 
-        InputFusion_SDL_Wait_ready();
+        InputFusion_SDL_WaitReady();
 
         SDL_Gamepad* gamepad = SDL_GetGamepadFromPlayerIndex(PlayerIndex);
         if (gamepad == nullptr) {
-            return ERROR_DEVICE_NOT_CONNECTED;
+            return XGAMEINPUT_ERROR_DEVICE_NOT_CONNECTED;
         }
 
         SDL_UpdateGamepads();
-        ZeroMemory(pGamepad, sizeof(XGAMEINPUT_GAMEPAD));
+        std::memset(pGamepad, 0, sizeof(XGAMEINPUT_GAMEPAD));
 
         for (const auto& [sdl_button, button] : BUTTONS) {
             if (SDL_GetGamepadButton(gamepad, sdl_button)) {
@@ -102,7 +101,7 @@ extern "C" {
         }
 
         for (const auto& sdl_axis : AXIS) {
-            SHORT value = SDL_GetGamepadAxis(gamepad, sdl_axis);
+            int16_t value = SDL_GetGamepadAxis(gamepad, sdl_axis);
             if (sdl_axis == SDL_GAMEPAD_AXIS_LEFTX) {
                 pGamepad->StickLeftX = NormalizeStick(value);
             }
@@ -123,69 +122,73 @@ extern "C" {
             }
         }
 
-        return ERROR_SUCCESS;
+        return XGAMEINPUT_SUCCESS;
     }
 
-    DWORD WINAPI XGameInputSetState(DWORD PlayerIndex, const XGAMEINPUT_VIBRATION* pVibration) {
+    uint32_t XGAMEINPUT_API XGameInputSetState(uint32_t PlayerIndex, const XGAMEINPUT_VIBRATION* pVibration) {
         if (PlayerIndex >= XGAMEINPUT_PLAYER_MAX || pVibration == nullptr) {
-            return ERROR_BAD_ARGUMENTS;
+            return XGAMEINPUT_ERROR_BAD_ARGUMENTS;
         }
 
-        InputFusion_SDL_Wait_ready();
+        InputFusion_SDL_WaitReady();
 
         SDL_Gamepad* gamepad = SDL_GetGamepadFromPlayerIndex(PlayerIndex);
         if (gamepad == nullptr) {
-            return ERROR_DEVICE_NOT_CONNECTED;
+            return XGAMEINPUT_ERROR_DEVICE_NOT_CONNECTED;
         }
 
-        SDL_RumbleGamepad(
+        if (SDL_RumbleGamepad(
             gamepad,
             NormalizeVibration(pVibration->LeftMotorSpeed),
             NormalizeVibration(pVibration->RightMotorSpeed),
             pVibration->Duration
-        );
-        SDL_RumbleGamepadTriggers(
+        )) {
+          SDL_UpdateGamepads();
+        }
+        
+        if (SDL_RumbleGamepadTriggers(
             gamepad,
             NormalizeVibration(pVibration->LeftTriggerSpeed),
             NormalizeVibration(pVibration->RightTriggerSpeed),
             pVibration->Duration
-        );
-        SDL_UpdateGamepads();
-
-        return ERROR_SUCCESS;
-    }
-
-    DWORD WINAPI XGameInputSetLED(DWORD PlayerIndex, const XGAMEINPUT_GAMEPAD_LED* pRGB) {
-        if (PlayerIndex >= XGAMEINPUT_PLAYER_MAX || pRGB == nullptr) {
-            return ERROR_BAD_ARGUMENTS;
+        )) {
+          SDL_UpdateGamepads();
         }
 
-        InputFusion_SDL_Wait_ready();
+        return XGAMEINPUT_SUCCESS;
+    }
+
+    uint32_t XGAMEINPUT_API XGameInputSetLED(uint32_t PlayerIndex, const XGAMEINPUT_GAMEPAD_LED* pRGB) {
+        if (PlayerIndex >= XGAMEINPUT_PLAYER_MAX || pRGB == nullptr) {
+            return XGAMEINPUT_ERROR_BAD_ARGUMENTS;
+        }
+
+        InputFusion_SDL_WaitReady();
 
         SDL_Gamepad* gamepad = SDL_GetGamepadFromPlayerIndex(PlayerIndex);
         if (gamepad == nullptr) {
-            return ERROR_DEVICE_NOT_CONNECTED;
+            return XGAMEINPUT_ERROR_DEVICE_NOT_CONNECTED;
         }
 
         SDL_SetGamepadLED(gamepad, pRGB->Red, pRGB->Green, pRGB->Blue);
 
-        return ERROR_SUCCESS;
+        return XGAMEINPUT_SUCCESS;
     }
 
-    DWORD WINAPI XGameInputGetBatteryInfo(DWORD PlayerIndex, XGAMEINPUT_BATTERY_INFORMATION* pBatteryInfo) {
+    uint32_t XGAMEINPUT_API XGameInputGetBatteryInfo(uint32_t PlayerIndex, XGAMEINPUT_BATTERY_INFORMATION* pBatteryInfo) {
         if (PlayerIndex >= XGAMEINPUT_PLAYER_MAX || pBatteryInfo == nullptr) {
-            return ERROR_BAD_ARGUMENTS;
+            return XGAMEINPUT_ERROR_BAD_ARGUMENTS;
         }
 
-        InputFusion_SDL_Wait_ready();
+        InputFusion_SDL_WaitReady();
 
         SDL_Gamepad* gamepad = SDL_GetGamepadFromPlayerIndex(PlayerIndex);
         if (gamepad == nullptr) {
-            return ERROR_DEVICE_NOT_CONNECTED;
+            return XGAMEINPUT_ERROR_DEVICE_NOT_CONNECTED;
         }
 
         SDL_UpdateGamepads();
-        ZeroMemory(pBatteryInfo, sizeof(XGAMEINPUT_BATTERY_INFORMATION));
+        std::memset(pBatteryInfo, 0, sizeof(XGAMEINPUT_BATTERY_INFORMATION));
 
         int percent = -1;
         SDL_PowerState PowerState = SDL_GetGamepadPowerInfo(gamepad, &percent);
@@ -202,26 +205,26 @@ extern "C" {
             default:
                 pBatteryInfo->State = XGAMEINPUT_BATTERY_STATE_UNKNOWN;
         }
-        pBatteryInfo->Percent = percent;
+        pBatteryInfo->Percent = static_cast<uint8_t>(percent);
 
-        return ERROR_SUCCESS;
+        return XGAMEINPUT_SUCCESS;
     }
 
-    DWORD WINAPI XGameInputGetCapabilities(DWORD PlayerIndex, XGAMEINPUT_CAPABILITIES* pCapabilities) {
+    uint32_t XGAMEINPUT_API XGameInputGetCapabilities(uint32_t PlayerIndex, XGAMEINPUT_CAPABILITIES* pCapabilities) {
 
         if (PlayerIndex >= XGAMEINPUT_PLAYER_MAX || pCapabilities == nullptr) {
-            return ERROR_BAD_ARGUMENTS;
+            return XGAMEINPUT_ERROR_BAD_ARGUMENTS;
         }
 
-        InputFusion_SDL_Wait_ready();
+        InputFusion_SDL_WaitReady();
 
         SDL_Gamepad* gamepad = SDL_GetGamepadFromPlayerIndex(PlayerIndex);
         if (gamepad == nullptr) {
-            return ERROR_DEVICE_NOT_CONNECTED;
+            return XGAMEINPUT_ERROR_DEVICE_NOT_CONNECTED;
         }
 
         SDL_UpdateGamepads();
-        ZeroMemory(pCapabilities, sizeof(XGAMEINPUT_CAPABILITIES));
+        std::memset(pCapabilities, 0, sizeof(XGAMEINPUT_CAPABILITIES));
 
         pCapabilities->VendorId = SDL_GetGamepadVendor(gamepad);
         pCapabilities->ProductId = SDL_GetGamepadProduct(gamepad);
@@ -284,7 +287,7 @@ extern "C" {
         int nbrTouchPads = SDL_GetNumGamepadTouchpads(gamepad);
         if (nbrTouchPads > 0) {
             pCapabilities->Flags |= XGAMEINPUT_HAS_TOUCHPAD;
-            pCapabilities->nbrTouchPads = nbrTouchPads;
+            pCapabilities->nbrTouchPads = static_cast<uint8_t>(nbrTouchPads);
         }
 
         if (SDL_GamepadHasSensor(gamepad, SDL_SENSOR_ACCEL) ||
@@ -317,44 +320,50 @@ extern "C" {
                 ++pCapabilities->nbrButtons;
             }
         }
-
-        return ERROR_SUCCESS;
-    }
-
-    DWORD WINAPI XGameInputGetSteamHandle(DWORD PlayerIndex, UINT64* pInputHandle) {
-    
-        if (PlayerIndex >= XGAMEINPUT_PLAYER_MAX || pInputHandle == nullptr) {
-            return ERROR_BAD_ARGUMENTS;
+        
+        for (const auto& sdl_axis : AXIS) {
+            if (SDL_GamepadHasAxis(gamepad, sdl_axis)) {
+                ++pCapabilities->nbrAxis;
+            }  
         }
 
-        InputFusion_SDL_Wait_ready();
+        return XGAMEINPUT_SUCCESS;
+    }
+
+    uint32_t XGAMEINPUT_API XGameInputGetSteamHandle(uint32_t PlayerIndex, uint64_t* pInputHandle) {
+    
+        if (PlayerIndex >= XGAMEINPUT_PLAYER_MAX || pInputHandle == nullptr) {
+            return XGAMEINPUT_ERROR_BAD_ARGUMENTS;
+        }
+
+        InputFusion_SDL_WaitReady();
 
         SDL_Gamepad* gamepad = SDL_GetGamepadFromPlayerIndex(PlayerIndex);
         if (gamepad == nullptr) {
-            return ERROR_DEVICE_NOT_CONNECTED;
+            return XGAMEINPUT_ERROR_DEVICE_NOT_CONNECTED;
         }
 
         SDL_UpdateGamepads();
         *pInputHandle = SDL_GetGamepadSteamHandle(gamepad);
 
-        return ERROR_SUCCESS;
+        return XGAMEINPUT_SUCCESS;
     }
 
-    DWORD WINAPI XGameInputGetTouchpad(DWORD PlayerIndex, WORD TouchPadIndex, XGAMEINPUT_TOUCHPAD* pTouchPad) {
+    uint32_t XGAMEINPUT_API XGameInputGetTouchpad(uint32_t PlayerIndex, uint32_t TouchPadIndex, XGAMEINPUT_TOUCHPAD* pTouchPad) {
 
         if (PlayerIndex >= XGAMEINPUT_PLAYER_MAX || pTouchPad == nullptr) {
-            return ERROR_BAD_ARGUMENTS;
+            return XGAMEINPUT_ERROR_BAD_ARGUMENTS;
         }
 
-        InputFusion_SDL_Wait_ready();
+        InputFusion_SDL_WaitReady();
 
         SDL_Gamepad* gamepad = SDL_GetGamepadFromPlayerIndex(PlayerIndex);
         if (gamepad == nullptr) {
-            return ERROR_DEVICE_NOT_CONNECTED;
+            return XGAMEINPUT_ERROR_DEVICE_NOT_CONNECTED;
         }
 
         SDL_UpdateGamepads();
-        ZeroMemory(pTouchPad, sizeof(XGAMEINPUT_TOUCHPAD));
+        std::memset(pTouchPad, 0, sizeof(XGAMEINPUT_TOUCHPAD));
         pTouchPad->FingerCount = 0;
         
         int fingers = SDL_GetNumGamepadTouchpadFingers(gamepad, static_cast<int>(TouchPadIndex));
@@ -387,24 +396,24 @@ extern "C" {
             }
         }
 
-        return ERROR_SUCCESS;
+        return XGAMEINPUT_SUCCESS;
     }
 
-    DWORD WINAPI XGameInputGetMotionSensors(DWORD PlayerIndex, XGAMEINPUT_MOTION_SENSORS* pSensors) {
+    uint32_t XGAMEINPUT_API XGameInputGetMotionSensors(uint32_t PlayerIndex, XGAMEINPUT_MOTION_SENSORS* pSensors) {
 
         if (PlayerIndex >= XGAMEINPUT_PLAYER_MAX || pSensors == nullptr) {
-            return ERROR_BAD_ARGUMENTS;
+            return XGAMEINPUT_ERROR_BAD_ARGUMENTS;
         }
 
-        InputFusion_SDL_Wait_ready();
+        InputFusion_SDL_WaitReady();
 
         SDL_Gamepad* gamepad = SDL_GetGamepadFromPlayerIndex(PlayerIndex);
         if (gamepad == nullptr) {
-            return ERROR_DEVICE_NOT_CONNECTED;
+            return XGAMEINPUT_ERROR_DEVICE_NOT_CONNECTED;
         }
 
         SDL_UpdateGamepads();
-        ZeroMemory(pSensors, sizeof(XGAMEINPUT_MOTION_SENSORS));
+        std::memset(pSensors, 0, sizeof(XGAMEINPUT_MOTION_SENSORS));
         
         struct Sensor {
             SDL_SensorType type;
@@ -434,24 +443,24 @@ extern "C" {
             *sensor.rate = SDL_GetGamepadSensorDataRate(gamepad, sensor.type);
         }
 
-        return ERROR_SUCCESS;
+        return XGAMEINPUT_SUCCESS;
     }
 
     /* SDL 3.6
-    DWORD WINAPI XGameInputGetCapSense(DWORD PlayerIndex, XGAMEINPUT_CAPSENSE* pCapSense) {
+    uint32_t XGAMEINPUT_API XGameInputGetCapSense(uint32_t PlayerIndex, XGAMEINPUT_CAPSENSE* pCapSense) {
         if (PlayerIndex >= XGAMEINPUT_PLAYER_MAX || pCapSense == nullptr) {
-            return ERROR_BAD_ARGUMENTS;
+            return XGAMEINPUT_ERROR_BAD_ARGUMENTS;
         }
 
-        InputFusion_SDL_Wait_ready();
+        InputFusion_SDL_WaitReady();
 
         SDL_Gamepad* gamepad = SDL_GetGamepadFromPlayerIndex(PlayerIndex);
         if (gamepad == nullptr) {
-            return ERROR_DEVICE_NOT_CONNECTED;
+            return XGAMEINPUT_ERROR_DEVICE_NOT_CONNECTED;
         }
 
         SDL_UpdateGamepads();
-        ZeroMemory(pCapSense, sizeof(XGAMEINPUT_CAPSENSE));
+        std::memset(pCapSense, 0, sizeof(XGAMEINPUT_CAPSENSE));
 
         struct Sensor {
             SDL_GamepadCapSenseType type;
@@ -471,19 +480,19 @@ extern "C" {
             *sensor.state = SDL_GetGamepadCapSense(gamepad, sensor.type);
         }
 
-        return ERROR_SUCCESS;
+        return XGAMEINPUT_SUCCESS;
     }
     */
 
     // NB: This code is at the moment still untested on real hardware as I unforunately do not yet own a DS5 controller.
-    DWORD WINAPI XGameInputSetTriggerEffect(DWORD PlayerIndex, XGAMEINPUT_TRIGGER_EFFECT trigger, XGAMEINPUT_TRIGGER_EFFECT_MODE mode, const XGAMEINPUT_TRIGGER_EFFECT_PARAM* pEffectParam) {
+    uint32_t XGAMEINPUT_API XGameInputSetTriggerEffect(uint32_t PlayerIndex, XGAMEINPUT_TRIGGER_EFFECT trigger, XGAMEINPUT_TRIGGER_EFFECT_MODE mode, const XGAMEINPUT_TRIGGER_EFFECT_PARAM* pEffectParam) {
       
       if (PlayerIndex >= XGAMEINPUT_PLAYER_MAX) {
-        return ERROR_BAD_ARGUMENTS;
+        return XGAMEINPUT_ERROR_BAD_ARGUMENTS;
       }
       
       if (mode != XGAMEINPUT_TRIGGER_EFFECT_MODE_OFF && pEffectParam == nullptr) {
-          return ERROR_BAD_ARGUMENTS;
+          return XGAMEINPUT_ERROR_BAD_ARGUMENTS;
       }
 
       uint8_t trigger_mask = DS5_TRIGGER_EFFECT_BOTH;
@@ -501,7 +510,7 @@ extern "C" {
           break;
         }
         default: {
-          return ERROR_BAD_ARGUMENTS;
+          return XGAMEINPUT_ERROR_BAD_ARGUMENTS;
         }
       }
 
@@ -513,38 +522,43 @@ extern "C" {
         }
         case XGAMEINPUT_TRIGGER_EFFECT_MODE_FEEDBACK: {
             if (!dualsense::CreateFeedbackEffect(effect, pEffectParam->position, pEffectParam->strength)) {
-              return ERROR_BAD_ARGUMENTS;
+              return XGAMEINPUT_ERROR_BAD_ARGUMENTS;
             }
             break;
         }
         case XGAMEINPUT_TRIGGER_EFFECT_MODE_WEAPON: {
             if (!dualsense::CreateWeaponEffect(effect, pEffectParam->start, pEffectParam->end, pEffectParam->strength)) {
-                return ERROR_BAD_ARGUMENTS;
+                return XGAMEINPUT_ERROR_BAD_ARGUMENTS;
             }
           break;
         }
         case XGAMEINPUT_TRIGGER_EFFECT_MODE_VIBRATION: {
             if (!dualsense::CreateVibrationEffect(effect, pEffectParam->position, pEffectParam->amplitude, pEffectParam->frequency)){
-                return ERROR_BAD_ARGUMENTS;
+                return XGAMEINPUT_ERROR_BAD_ARGUMENTS;
             }
             break;
         }
         default: {
-          return ERROR_BAD_ARGUMENTS;
+          return XGAMEINPUT_ERROR_BAD_ARGUMENTS;
         }
       }
       
-      InputFusion_SDL_Wait_ready();
+      InputFusion_SDL_WaitReady();
 
       SDL_Gamepad* gamepad = SDL_GetGamepadFromPlayerIndex(PlayerIndex);
       if (gamepad == nullptr) {
-          return ERROR_DEVICE_NOT_CONNECTED;
+          return XGAMEINPUT_ERROR_DEVICE_NOT_CONNECTED;
       }
 
       if (dualsense::SetTriggerEffect(gamepad, trigger_mask, effect)) {
           SDL_UpdateGamepads();
       }
 
-      return ERROR_SUCCESS;
+      return XGAMEINPUT_SUCCESS;
+    }
+    
+    uint32_t XGAMEINPUT_API XGameInputShutdown() {
+        InputFusion_Exit();
+        return XGAMEINPUT_SUCCESS;
     }
 }

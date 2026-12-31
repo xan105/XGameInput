@@ -16,5 +16,5 @@
 	#define VER_ORIGINALFILENAME_STR    "XGameInput.dll\0"
 	#define VER_PRODUCTNAME_STR         "XGameInput\0"
 	#define VER_COMPANYDOMAIN_STR       "https://xan105.com\0"
-	#define VER_PROJECTURL_STR			"https://github.com/xan105/XGameInput\0"
+	#define VER_PROJECTURL_STR			    "https://github.com/xan105/XGameInput\0"
 #endif
