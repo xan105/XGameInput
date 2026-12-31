@@ -25,7 +25,6 @@
 #include "../SDL_sysjoystick.h"
 #include "SDL_hidapijoystick_c.h"
 #include "SDL_hidapi_rumble.h"
-#include "../SDL_joystick_c.h"
 
 #ifdef SDL_JOYSTICK_HIDAPI_STEAM_HORI
 
@@ -39,8 +38,6 @@ enum
     SDL_GAMEPAD_BUTTON_HORI_FL,
     SDL_GAMEPAD_BUTTON_HORI_M1,
     SDL_GAMEPAD_BUTTON_HORI_M2,
-    SDL_GAMEPAD_BUTTON_HORI_JOYSTICK_TOUCH_L,
-    SDL_GAMEPAD_BUTTON_HORI_JOYSTICK_TOUCH_R,
     SDL_GAMEPAD_NUM_HORI_BUTTONS
 };
 
@@ -94,15 +91,6 @@ static bool HIDAPI_DriverSteamHori_InitDevice(SDL_HIDAPI_Device *device)
     return HIDAPI_JoystickConnected(device, NULL);
 }
 
-static int HIDAPI_DriverSteamHori_GetDevicePlayerIndex(SDL_HIDAPI_Device *device, SDL_JoystickID instance_id)
-{
-    return -1;
-}
-
-static void HIDAPI_DriverSteamHori_SetDevicePlayerIndex(SDL_HIDAPI_Device *device, SDL_JoystickID instance_id, int player_index)
-{
-}
-
 static bool HIDAPI_DriverSteamHori_OpenJoystick(SDL_HIDAPI_Device *device, SDL_Joystick *joystick)
 {
     SDL_DriverSteamHori_Context *ctx = (SDL_DriverSteamHori_Context *)device->context;
@@ -133,32 +121,16 @@ static bool HIDAPI_DriverSteamHori_OpenJoystick(SDL_HIDAPI_Device *device, SDL_J
 
     const Uint64 sensorupdatestep_ms = ctx->wireless ? 8333 : 4000; // Equivalent to 120hz / 250hz respectively
     ctx->simulated_sensor_step_ns = SDL_US_TO_NS(sensorupdatestep_ms);
+
+    SDL_PrivateJoystickAddCapSense(joystick, SDL_GAMEPAD_CAPSENSE_LEFT_STICK);
+    SDL_PrivateJoystickAddCapSense(joystick, SDL_GAMEPAD_CAPSENSE_RIGHT_STICK);
+
     return true;
 }
 
 static bool HIDAPI_DriverSteamHori_RumbleJoystick(SDL_HIDAPI_Device *device, SDL_Joystick *joystick, Uint16 low_frequency_rumble, Uint16 high_frequency_rumble)
 {
     // Device doesn't support rumble
-    return SDL_Unsupported();
-}
-
-static bool HIDAPI_DriverSteamHori_RumbleJoystickTriggers(SDL_HIDAPI_Device *device, SDL_Joystick *joystick, Uint16 left_rumble, Uint16 right_rumble)
-{
-    return SDL_Unsupported();
-}
-
-static Uint32 HIDAPI_DriverSteamHori_GetJoystickCapabilities(SDL_HIDAPI_Device *device, SDL_Joystick *joystick)
-{
-    return 0;
-}
-
-static bool HIDAPI_DriverSteamHori_SetJoystickLED(SDL_HIDAPI_Device *device, SDL_Joystick *joystick, Uint8 red, Uint8 green, Uint8 blue)
-{
-    return SDL_Unsupported();
-}
-
-static bool HIDAPI_DriverSteamHori_SendJoystickEffect(SDL_HIDAPI_Device *device, SDL_Joystick *joystick, const void *data, int size)
-{
     return SDL_Unsupported();
 }
 
@@ -203,7 +175,7 @@ static void HIDAPI_DriverSteamHori_HandleStatePacket(SDL_Joystick *joystick, SDL
         return;
     }
 
-    #define READ_STICK_AXIS(offset) \
+#define READ_STICK_AXIS(offset) \
     (data[offset] == 0x80 ? 0 : (Sint16)HIDAPI_RemapVal((float)((int)data[offset] - 0x80), -0x80, 0xff - 0x80, SDL_MIN_SINT16, SDL_MAX_SINT16))
     {
         axis = READ_STICK_AXIS(1);
@@ -273,8 +245,8 @@ static void HIDAPI_DriverSteamHori_HandleStatePacket(SDL_Joystick *joystick, SDL
         SDL_SendJoystickButton(timestamp, joystick, SDL_GAMEPAD_BUTTON_LEFT_STICK, ((data[7] & 0x02) != 0));
         SDL_SendJoystickButton(timestamp, joystick, SDL_GAMEPAD_BUTTON_RIGHT_STICK, ((data[7] & 0x04) != 0));
         SDL_SendJoystickButton(timestamp, joystick, SDL_GAMEPAD_BUTTON_HORI_M2, ((data[7] & 0x08) != 0));
-        SDL_SendJoystickButton(timestamp, joystick, SDL_GAMEPAD_BUTTON_HORI_JOYSTICK_TOUCH_L, ((data[7] & 0x10) != 0));
-        SDL_SendJoystickButton(timestamp, joystick, SDL_GAMEPAD_BUTTON_HORI_JOYSTICK_TOUCH_R, ((data[7] & 0x20) != 0));
+        SDL_SendJoystickCapSense(timestamp, joystick, SDL_GAMEPAD_CAPSENSE_LEFT_STICK, ((data[7] & 0x10) != 0));
+        SDL_SendJoystickCapSense(timestamp, joystick, SDL_GAMEPAD_CAPSENSE_RIGHT_STICK, ((data[7] & 0x20) != 0));
         SDL_SendJoystickButton(timestamp, joystick, SDL_GAMEPAD_BUTTON_HORI_FR, ((data[7] & 0x40) != 0));
         SDL_SendJoystickButton(timestamp, joystick, SDL_GAMEPAD_BUTTON_HORI_FL, ((data[7] & 0x80) != 0));
     }
@@ -389,34 +361,18 @@ static bool HIDAPI_DriverSteamHori_UpdateDevice(SDL_HIDAPI_Device *device)
     return (size >= 0);
 }
 
-static void HIDAPI_DriverSteamHori_CloseJoystick(SDL_HIDAPI_Device *device, SDL_Joystick *joystick)
-{
-}
-
-static void HIDAPI_DriverSteamHori_FreeDevice(SDL_HIDAPI_Device *device)
-{
-}
-
 SDL_HIDAPI_DeviceDriver SDL_HIDAPI_DriverSteamHori = {
-    SDL_HINT_JOYSTICK_HIDAPI_STEAM_HORI,
-    true,
-    HIDAPI_DriverSteamHori_RegisterHints,
-    HIDAPI_DriverSteamHori_UnregisterHints,
-    HIDAPI_DriverSteamHori_IsEnabled,
-    HIDAPI_DriverSteamHori_IsSupportedDevice,
-    HIDAPI_DriverSteamHori_InitDevice,
-    HIDAPI_DriverSteamHori_GetDevicePlayerIndex,
-    HIDAPI_DriverSteamHori_SetDevicePlayerIndex,
-    HIDAPI_DriverSteamHori_UpdateDevice,
-    HIDAPI_DriverSteamHori_OpenJoystick,
-    HIDAPI_DriverSteamHori_RumbleJoystick,
-    HIDAPI_DriverSteamHori_RumbleJoystickTriggers,
-    HIDAPI_DriverSteamHori_GetJoystickCapabilities,
-    HIDAPI_DriverSteamHori_SetJoystickLED,
-    HIDAPI_DriverSteamHori_SendJoystickEffect,
-    HIDAPI_DriverSteamHori_SetJoystickSensorsEnabled,
-    HIDAPI_DriverSteamHori_CloseJoystick,
-    HIDAPI_DriverSteamHori_FreeDevice,
+    .name = SDL_HINT_JOYSTICK_HIDAPI_STEAM_HORI,
+    .enabled = true,
+    .RegisterHints = HIDAPI_DriverSteamHori_RegisterHints,
+    .UnregisterHints = HIDAPI_DriverSteamHori_UnregisterHints,
+    .IsEnabled = HIDAPI_DriverSteamHori_IsEnabled,
+    .IsSupportedDevice = HIDAPI_DriverSteamHori_IsSupportedDevice,
+    .InitDevice = HIDAPI_DriverSteamHori_InitDevice,
+    .UpdateDevice = HIDAPI_DriverSteamHori_UpdateDevice,
+    .OpenJoystick = HIDAPI_DriverSteamHori_OpenJoystick,
+    .RumbleJoystick = HIDAPI_DriverSteamHori_RumbleJoystick,
+    .SetJoystickSensorsEnabled = HIDAPI_DriverSteamHori_SetJoystickSensorsEnabled,
 };
 
 #endif /* SDL_JOYSTICK_HIDAPI_STEAM_HORI */

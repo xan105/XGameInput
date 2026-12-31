@@ -107,6 +107,9 @@ static SDL_VideoDevice * HAIKU_CreateDevice(void)
 
     device->free = HAIKU_DeleteDevice;
 
+    // TODO: Is this needed?
+    device->device_caps = VIDEO_DEVICE_CAPS_SLOW_FRAMEBUFFER;
+
     return device;
 }
 
@@ -170,6 +173,20 @@ static SDL_Cursor * HAIKU_CreateSystemCursor(SDL_SystemCursor id)
         CURSORCASE(S_RESIZE, RESIZE_NORTH_SOUTH);
         CURSORCASE(SW_RESIZE, RESIZE_NORTH_EAST_SOUTH_WEST);
         CURSORCASE(W_RESIZE, RESIZE_EAST_WEST);
+        CURSORCASE(CONTEXT_MENU, CONTEXT_MENU);
+        CURSORCASE(HELP, HELP);
+        CURSORCASE(CELL, CROSS_HAIR);
+        CURSORCASE(VERTICAL_TEXT, I_BEAM_HORIZONTAL);
+        CURSORCASE(ALIAS, CREATE_LINK);
+        CURSORCASE(COPY, COPY);
+        CURSORCASE(NO_DROP, NOT_ALLOWED);
+        CURSORCASE(GRAB, GRAB);
+        CURSORCASE(GRABBING, GRABBING);
+        CURSORCASE(COL_RESIZE, RESIZE_EAST_WEST);
+        CURSORCASE(ROW_RESIZE, RESIZE_NORTH_SOUTH);
+        CURSORCASE(ALL_SCROLL, MOVE);
+        CURSORCASE(ZOOM_IN, ZOOM_IN);
+        CURSORCASE(ZOOM_OUT, ZOOM_OUT);
         #undef CURSORCASE
         default:
             SDL_assert(0);
@@ -198,16 +215,8 @@ static void HAIKU_FreeCursor(SDL_Cursor * cursor)
 
 static SDL_Cursor * HAIKU_CreateCursor(SDL_Surface * surface, int hot_x, int hot_y)
 {
-    SDL_Surface *converted;
-
-    converted = SDL_ConvertSurface(surface, SDL_PIXELFORMAT_ARGB8888);
-    if (!converted) {
-        return NULL;
-    }
-
 	BBitmap *cursorBitmap = new BBitmap(BRect(0, 0, surface->w - 1, surface->h - 1), B_RGBA32);
-	cursorBitmap->SetBits(converted->pixels, converted->h * converted->pitch, 0, B_RGBA32);
-    SDL_DestroySurface(converted);
+	cursorBitmap->SetBits(surface->pixels, surface->h * surface->pitch, 0, B_RGBA32);
 
     return HAIKU_CreateCursorAndData(new BCursor(cursorBitmap, BPoint(hot_x, hot_y)));
 }

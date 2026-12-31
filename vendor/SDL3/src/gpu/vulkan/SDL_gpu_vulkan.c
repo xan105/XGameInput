@@ -23,11 +23,15 @@
 
 #ifdef SDL_GPU_VULKAN
 
-// Needed for VK_KHR_portability_subset
-#define VK_ENABLE_BETA_EXTENSIONS
-
 #define VK_NO_PROTOTYPES
 #include "../../video/khronos/vulkan/vulkan.h"
+
+#ifdef HAVE_GPU_OPENXR
+#define XR_USE_GRAPHICS_API_VULKAN 1
+#include "../xr/SDL_openxr_internal.h"
+#include "../xr/SDL_openxrdyn.h"
+#include "../xr/SDL_gpu_openxr.h"
+#endif
 
 #include <SDL3/SDL_vulkan.h>
 
@@ -55,8 +59,6 @@ typedef struct VulkanExtensions
 
     // Core since 1.2, but requires annoying paperwork to implement
     Uint8 KHR_driver_properties;
-    // Only required for special implementations (i.e. MoltenVK)
-    Uint8 KHR_portability_subset;
     // Only required to detect devices using Dozen D3D12 driver
     Uint8 MSFT_layered_driver;
     // Only required for decoding HDR ASTC textures
@@ -144,7 +146,7 @@ static VkFormat SDLToVK_TextureFormat[] = {
     VK_FORMAT_R8G8B8A8_SRGB,               // R8G8B8A8_UNORM_SRGB
     VK_FORMAT_B8G8R8A8_SRGB,               // B8G8R8A8_UNORM_SRGB
     VK_FORMAT_BC1_RGBA_SRGB_BLOCK,         // BC1_UNORM_SRGB
-    VK_FORMAT_BC2_SRGB_BLOCK,              // BC3_UNORM_SRGB
+    VK_FORMAT_BC2_SRGB_BLOCK,              // BC2_UNORM_SRGB
     VK_FORMAT_BC3_SRGB_BLOCK,              // BC3_UNORM_SRGB
     VK_FORMAT_BC7_SRGB_BLOCK,              // BC7_UNORM_SRGB
     VK_FORMAT_D16_UNORM,                   // D16_UNORM
@@ -276,37 +278,38 @@ static VkComponentMapping SwapchainCompositionSwizzle[] = {
 };
 
 static VkFormat SDLToVK_VertexFormat[] = {
-    VK_FORMAT_UNDEFINED,           // INVALID
-    VK_FORMAT_R32_SINT,            // INT
-    VK_FORMAT_R32G32_SINT,         // INT2
-    VK_FORMAT_R32G32B32_SINT,      // INT3
-    VK_FORMAT_R32G32B32A32_SINT,   // INT4
-    VK_FORMAT_R32_UINT,            // UINT
-    VK_FORMAT_R32G32_UINT,         // UINT2
-    VK_FORMAT_R32G32B32_UINT,      // UINT3
-    VK_FORMAT_R32G32B32A32_UINT,   // UINT4
-    VK_FORMAT_R32_SFLOAT,          // FLOAT
-    VK_FORMAT_R32G32_SFLOAT,       // FLOAT2
-    VK_FORMAT_R32G32B32_SFLOAT,    // FLOAT3
-    VK_FORMAT_R32G32B32A32_SFLOAT, // FLOAT4
-    VK_FORMAT_R8G8_SINT,           // BYTE2
-    VK_FORMAT_R8G8B8A8_SINT,       // BYTE4
-    VK_FORMAT_R8G8_UINT,           // UBYTE2
-    VK_FORMAT_R8G8B8A8_UINT,       // UBYTE4
-    VK_FORMAT_R8G8_SNORM,          // BYTE2_NORM
-    VK_FORMAT_R8G8B8A8_SNORM,      // BYTE4_NORM
-    VK_FORMAT_R8G8_UNORM,          // UBYTE2_NORM
-    VK_FORMAT_R8G8B8A8_UNORM,      // UBYTE4_NORM
-    VK_FORMAT_R16G16_SINT,         // SHORT2
-    VK_FORMAT_R16G16B16A16_SINT,   // SHORT4
-    VK_FORMAT_R16G16_UINT,         // USHORT2
-    VK_FORMAT_R16G16B16A16_UINT,   // USHORT4
-    VK_FORMAT_R16G16_SNORM,        // SHORT2_NORM
-    VK_FORMAT_R16G16B16A16_SNORM,  // SHORT4_NORM
-    VK_FORMAT_R16G16_UNORM,        // USHORT2_NORM
-    VK_FORMAT_R16G16B16A16_UNORM,  // USHORT4_NORM
-    VK_FORMAT_R16G16_SFLOAT,       // HALF2
-    VK_FORMAT_R16G16B16A16_SFLOAT  // HALF4
+    VK_FORMAT_UNDEFINED,               // INVALID
+    VK_FORMAT_R32_SINT,                // INT
+    VK_FORMAT_R32G32_SINT,             // INT2
+    VK_FORMAT_R32G32B32_SINT,          // INT3
+    VK_FORMAT_R32G32B32A32_SINT,       // INT4
+    VK_FORMAT_R32_UINT,                // UINT
+    VK_FORMAT_R32G32_UINT,             // UINT2
+    VK_FORMAT_R32G32B32_UINT,          // UINT3
+    VK_FORMAT_R32G32B32A32_UINT,       // UINT4
+    VK_FORMAT_R32_SFLOAT,              // FLOAT
+    VK_FORMAT_R32G32_SFLOAT,           // FLOAT2
+    VK_FORMAT_R32G32B32_SFLOAT,        // FLOAT3
+    VK_FORMAT_R32G32B32A32_SFLOAT,     // FLOAT4
+    VK_FORMAT_R8G8_SINT,               // BYTE2
+    VK_FORMAT_R8G8B8A8_SINT,           // BYTE4
+    VK_FORMAT_R8G8_UINT,               // UBYTE2
+    VK_FORMAT_R8G8B8A8_UINT,           // UBYTE4
+    VK_FORMAT_R8G8_SNORM,              // BYTE2_NORM
+    VK_FORMAT_R8G8B8A8_SNORM,          // BYTE4_NORM
+    VK_FORMAT_R8G8_UNORM,              // UBYTE2_NORM
+    VK_FORMAT_R8G8B8A8_UNORM,          // UBYTE4_NORM
+    VK_FORMAT_R16G16_SINT,             // SHORT2
+    VK_FORMAT_R16G16B16A16_SINT,       // SHORT4
+    VK_FORMAT_R16G16_UINT,             // USHORT2
+    VK_FORMAT_R16G16B16A16_UINT,       // USHORT4
+    VK_FORMAT_R16G16_SNORM,            // SHORT2_NORM
+    VK_FORMAT_R16G16B16A16_SNORM,      // SHORT4_NORM
+    VK_FORMAT_R16G16_UNORM,            // USHORT2_NORM
+    VK_FORMAT_R16G16B16A16_UNORM,      // USHORT4_NORM
+    VK_FORMAT_R16G16_SFLOAT,           // HALF2
+    VK_FORMAT_R16G16B16A16_SFLOAT,     // HALF4
+    VK_FORMAT_A2B10G10R10_UNORM_PACK32 // R10G10B10A2_UNORM
 };
 SDL_COMPILE_TIME_ASSERT(SDLToVK_VertexFormat, SDL_arraysize(SDLToVK_VertexFormat) == SDL_GPU_VERTEXELEMENTFORMAT_MAX_ENUM_VALUE);
 
@@ -570,8 +573,10 @@ typedef struct VulkanShader
     char *entrypointName;
     SDL_GPUShaderStage stage;
     Uint32 numSamplers;
-    Uint32 numStorageTextures;
-    Uint32 numStorageBuffers;
+    Uint32 numReadonlyStorageTextures;
+    Uint32 numReadonlyStorageBuffers;
+    Uint32 numReadWriteStorageTextures;
+    Uint32 numReadWriteStorageBuffers;
     Uint32 numUniformBuffers;
     SDL_AtomicInt referenceCount;
 } VulkanShader;
@@ -615,6 +620,7 @@ struct VulkanTexture
     VulkanTextureSubresource *subresources;
 
     bool markedForDestroy; // so that defrag doesn't double-free
+    bool externallyManaged; // true for XR swapchain images
     SDL_AtomicInt referenceCount;
 };
 
@@ -630,6 +636,7 @@ struct VulkanTextureContainer
 
     char *debugName;
     bool canBeCycled;
+    bool externallyManaged; // true for XR swapchain images
 };
 
 typedef Uint32 VulkanBufferUsageModeFlags;
@@ -640,8 +647,9 @@ typedef Uint32 VulkanBufferUsageModeFlags;
 #define VULKAN_BUFFER_USAGE_MODE_INDEX_READ                     (1u << 3)
 #define VULKAN_BUFFER_USAGE_MODE_INDIRECT                       (1u << 4)
 #define VULKAN_BUFFER_USAGE_MODE_GRAPHICS_STORAGE_READ          (1u << 5)
-#define VULKAN_BUFFER_USAGE_MODE_COMPUTE_STORAGE_READ           (1u << 6)
-#define VULKAN_BUFFER_USAGE_MODE_COMPUTE_STORAGE_READ_WRITE     (1u << 7)
+#define VULKAN_BUFFER_USAGE_MODE_GRAPHICS_STORAGE_READ_WRITE    (1u << 6)
+#define VULKAN_BUFFER_USAGE_MODE_COMPUTE_STORAGE_READ           (1u << 7)
+#define VULKAN_BUFFER_USAGE_MODE_COMPUTE_STORAGE_READ_WRITE     (1u << 8)
 
 typedef enum VulkanTextureUsageMode
 {
@@ -650,6 +658,7 @@ typedef enum VulkanTextureUsageMode
     VULKAN_TEXTURE_USAGE_MODE_COPY_DESTINATION,
     VULKAN_TEXTURE_USAGE_MODE_SAMPLER,
     VULKAN_TEXTURE_USAGE_MODE_GRAPHICS_STORAGE_READ,
+    VULKAN_TEXTURE_USAGE_MODE_GRAPHICS_STORAGE_READ_WRITE,
     VULKAN_TEXTURE_USAGE_MODE_COMPUTE_STORAGE_READ,
     VULKAN_TEXTURE_USAGE_MODE_COMPUTE_STORAGE_READ_WRITE,
     VULKAN_TEXTURE_USAGE_MODE_COLOR_ATTACHMENT,
@@ -813,15 +822,19 @@ typedef struct VulkanGraphicsPipelineResourceLayout
      */
     DescriptorSetLayout *descriptorSetLayouts[4];
 
-    Uint32 vertexSamplerCount;
-    Uint32 vertexStorageTextureCount;
-    Uint32 vertexStorageBufferCount;
-    Uint32 vertexUniformBufferCount;
+    Uint32 numVertexSamplers;
+    Uint32 numReadonlyVertexStorageTextures;
+    Uint32 numReadonlyVertexStorageBuffers;
+    Uint32 numReadWriteVertexStorageTextures;
+    Uint32 numReadWriteVertexStorageBuffers;
+    Uint32 numVertexUniformBuffers;
 
-    Uint32 fragmentSamplerCount;
-    Uint32 fragmentStorageTextureCount;
-    Uint32 fragmentStorageBufferCount;
-    Uint32 fragmentUniformBufferCount;
+    Uint32 numFragmentSamplers;
+    Uint32 numReadonlyFragmentStorageTextures;
+    Uint32 numReadonlyFragmentStorageBuffers;
+    Uint32 numReadWriteFragmentStorageTextures;
+    Uint32 numReadWriteFragmentStorageBuffers;
+    Uint32 numFragmentUniformBuffers;
 } VulkanGraphicsPipelineResourceLayout;
 
 typedef struct VulkanGraphicsPipeline
@@ -1008,13 +1021,27 @@ typedef struct VulkanCommandBuffer
 
     VkImageView vertexSamplerTextureViewBindings[MAX_TEXTURE_SAMPLERS_PER_STAGE];
     VkSampler vertexSamplerBindings[MAX_TEXTURE_SAMPLERS_PER_STAGE];
-    VkImageView vertexStorageTextureViewBindings[MAX_STORAGE_TEXTURES_PER_STAGE];
-    VkBuffer vertexStorageBufferBindings[MAX_STORAGE_BUFFERS_PER_STAGE];
+    VkImageView readWriteVertexStorageTextureViewBindings[MAX_STORAGE_TEXTURES_PER_STAGE];
+    VkBuffer readWriteVertexStorageBufferBindings[MAX_STORAGE_BUFFERS_PER_STAGE];
+    VkImageView readOnlyVertexStorageTextureViewBindings[MAX_STORAGE_TEXTURES_PER_STAGE];
+    VkBuffer readOnlyVertexStorageBufferBindings[MAX_STORAGE_BUFFERS_PER_STAGE];
+
+    VulkanTextureSubresource *readWriteVertexStorageTextureSubresources[MAX_STORAGE_WRITE_TEXTURES];
+    Uint32 readWriteVertexStorageTextureSubresourceCount;
+    VulkanBuffer *readWriteVertexStorageBuffers[MAX_STORAGE_WRITE_BUFFERS];
+    Uint32 readWriteVertexStorageBufferCount;
 
     VkImageView fragmentSamplerTextureViewBindings[MAX_TEXTURE_SAMPLERS_PER_STAGE];
     VkSampler fragmentSamplerBindings[MAX_TEXTURE_SAMPLERS_PER_STAGE];
-    VkImageView fragmentStorageTextureViewBindings[MAX_STORAGE_TEXTURES_PER_STAGE];
-    VkBuffer fragmentStorageBufferBindings[MAX_STORAGE_BUFFERS_PER_STAGE];
+    VkImageView readWriteFragmentStorageTextureViewBindings[MAX_STORAGE_TEXTURES_PER_STAGE];
+    VkBuffer readWriteFragmentStorageBufferBindings[MAX_STORAGE_BUFFERS_PER_STAGE];
+    VkImageView readOnlyFragmentStorageTextureViewBindings[MAX_STORAGE_TEXTURES_PER_STAGE];
+    VkBuffer readOnlyFragmentStorageBufferBindings[MAX_STORAGE_BUFFERS_PER_STAGE];
+
+    VulkanTextureSubresource *readWriteFragmentStorageTextureSubresources[MAX_STORAGE_WRITE_TEXTURES];
+    Uint32 readWriteFragmentStorageTextureSubresourceCount;
+    VulkanBuffer *readWriteFragmentStorageBuffers[MAX_STORAGE_WRITE_BUFFERS];
+    Uint32 readWriteFragmentStorageBufferCount;
 
     VkImageView computeSamplerTextureViewBindings[MAX_TEXTURE_SAMPLERS_PER_STAGE];
     VkSampler computeSamplerBindings[MAX_TEXTURE_SAMPLERS_PER_STAGE];
@@ -1025,13 +1052,13 @@ typedef struct VulkanCommandBuffer
     VulkanTexture *readOnlyComputeStorageTextures[MAX_STORAGE_TEXTURES_PER_STAGE];
     VulkanBuffer *readOnlyComputeStorageBuffers[MAX_STORAGE_BUFFERS_PER_STAGE];
 
-    VkImageView readWriteComputeStorageTextureViewBindings[MAX_COMPUTE_WRITE_TEXTURES];
-    VkBuffer readWriteComputeStorageBufferBindings[MAX_COMPUTE_WRITE_BUFFERS];
+    VkImageView readWriteComputeStorageTextureViewBindings[MAX_STORAGE_WRITE_TEXTURES];
+    VkBuffer readWriteComputeStorageBufferBindings[MAX_STORAGE_WRITE_BUFFERS];
 
     // Track these separately because they are barriered when the compute pass begins
-    VulkanTextureSubresource *readWriteComputeStorageTextureSubresources[MAX_COMPUTE_WRITE_TEXTURES];
+    VulkanTextureSubresource *readWriteComputeStorageTextureSubresources[MAX_STORAGE_WRITE_TEXTURES];
     Uint32 readWriteComputeStorageTextureSubresourceCount;
-    VulkanBuffer *readWriteComputeStorageBuffers[MAX_COMPUTE_WRITE_BUFFERS];
+    VulkanBuffer *readWriteComputeStorageBuffers[MAX_STORAGE_WRITE_BUFFERS];
 
     // Uniform buffers
 
@@ -1082,6 +1109,16 @@ typedef struct VulkanCommandBuffer
 
     bool swapchainRequested;
     bool isDefrag; // Whether this CB was created for defragging
+
+    VkQueryPool occlusionQueryPool; // FIXME: these should be pooled and acquired on demand
+    SDL_GPUBuffer *occlusionBuffer; // optionally set by BeginRenderPass
+    Uint32 occlusionQueryOffsets[MAX_OCCLUSION_QUERIES_PER_PASS];
+    Uint32 occlusionQueryCount;
+
+    VkQueryPool timestampQueryPool; // FIXME: these should be pooled and acquired on demand
+    SDL_GPUBuffer *timestampBuffer; // optionally set by BeginRenderPass
+    Uint32 passStartTimestampOffset;
+    Uint32 passEndTimestampOffset;
 } VulkanCommandBuffer;
 
 struct VulkanCommandPool
@@ -1126,6 +1163,14 @@ struct VulkanRenderer
     Uint8 outofBARMemoryWarning;
     Uint8 fillModeOnlyWarning;
 
+    // OpenXR
+    Uint32 minimumVkVersion;
+#ifdef HAVE_GPU_OPENXR
+    XrInstance xrInstance; // a non-null instance also states this vk device was created by OpenXR
+    XrSystemId xrSystemId;
+    XrInstancePfns *xr;
+#endif
+
     bool debugMode;
     bool preferLowPower;
     bool requireHardwareAcceleration;
@@ -1136,7 +1181,6 @@ struct VulkanRenderer
     bool supportsDebugUtils;
     bool supportsColorspace;
     bool supportsPhysicalDeviceProperties2;
-    bool supportsPortabilityEnumeration;
     bool supportsFillModeNonSolid;
     bool supportsMultiDrawIndirect;
 
@@ -1217,10 +1261,6 @@ struct VulkanRenderer
     SDL_Mutex *computePipelineLayoutFetchLock;
     SDL_Mutex *descriptorSetLayoutFetchLock;
     SDL_Mutex *windowLock;
-
-    // We don't want transfer commands to block each other,
-    // but we want all transfers to block during defrag.
-    SDL_RWLock *defragLock;
 
     Uint8 defragInProgress;
 
@@ -2423,9 +2463,9 @@ static void VULKAN_INTERNAL_TrackBuffer(
         buffer->referenceCount);
 }
 
-// Use this function when a GPU buffer is part of a transfer operation.
+// Use this function when a GPU buffer is part of a transfer or write operation.
 // Note that this isn't for transfer buffers, those don't need to refcount their allocations.
-static void VULKAN_INTERNAL_TrackBufferTransfer(
+static void VULKAN_INTERNAL_TrackBufferMemory(
     VulkanCommandBuffer *commandBuffer,
     VulkanBuffer *buffer)
 {
@@ -2451,8 +2491,8 @@ static void VULKAN_INTERNAL_TrackTexture(
         texture->referenceCount);
 }
 
-// Use this when a texture is part of a transfer operation.
-static void VULKAN_INTERNAL_TrackTextureTransfer(
+// Use this when a texture is part of a transfer or write operation.
+static void VULKAN_INTERNAL_TrackTextureMemory(
     VulkanCommandBuffer *commandBuffer,
     VulkanTexture *texture)
 {
@@ -2560,9 +2600,9 @@ static void VULKAN_INTERNAL_TrackUniformBuffer(
  * These indicate the current usage of that resource on the command buffer.
  * The transition from one usage mode to another indicates how the barrier should be constructed.
  *
- * For buffer reads, read usage modes can be combined. 
+ * For buffer reads, read usage modes can be combined.
  * This can be a useful shortcut in certain cases, like when reading GLTF data.
- * 
+ *
  * Pipeline barriers cannot be inserted during a render pass, but they can be inserted
  * during a compute or copy pass.
  *
@@ -2630,7 +2670,12 @@ static void VULKAN_INTERNAL_SetMemoryBarrierFlags(
         *accessMask |= VK_ACCESS_TRANSFER_WRITE_BIT;
     }
 
-    // Read-write flag
+    // Read-write flags
+    if (usageModeFlags & VULKAN_BUFFER_USAGE_MODE_GRAPHICS_STORAGE_READ_WRITE) {
+        *stageFlags |= VK_PIPELINE_STAGE_VERTEX_SHADER_BIT | VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT;
+        *accessMask |= VK_ACCESS_SHADER_READ_BIT | VK_ACCESS_SHADER_WRITE_BIT;
+    }
+
     if (usageModeFlags & VULKAN_BUFFER_USAGE_MODE_COMPUTE_STORAGE_READ_WRITE) {
         *stageFlags |= VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT;
         *accessMask |= VK_ACCESS_SHADER_READ_BIT | VK_ACCESS_SHADER_WRITE_BIT;
@@ -2733,6 +2778,10 @@ static void VULKAN_INTERNAL_TextureMemoryBarrier(
         srcStages = VK_PIPELINE_STAGE_VERTEX_SHADER_BIT | VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT;
         memoryBarrier.srcAccessMask = VK_ACCESS_SHADER_READ_BIT;
         memoryBarrier.oldLayout = VK_IMAGE_LAYOUT_GENERAL;
+    } else if (sourceUsageMode == VULKAN_TEXTURE_USAGE_MODE_GRAPHICS_STORAGE_READ_WRITE) {
+        srcStages = VK_PIPELINE_STAGE_VERTEX_SHADER_BIT | VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT;
+        memoryBarrier.srcAccessMask = VK_ACCESS_SHADER_READ_BIT | VK_ACCESS_SHADER_WRITE_BIT;
+        memoryBarrier.oldLayout = VK_IMAGE_LAYOUT_GENERAL;
     } else if (sourceUsageMode == VULKAN_TEXTURE_USAGE_MODE_COMPUTE_STORAGE_READ) {
         srcStages = VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT;
         memoryBarrier.srcAccessMask = VK_ACCESS_SHADER_READ_BIT;
@@ -2769,6 +2818,10 @@ static void VULKAN_INTERNAL_TextureMemoryBarrier(
     } else if (destinationUsageMode == VULKAN_TEXTURE_USAGE_MODE_GRAPHICS_STORAGE_READ) {
         dstStages = VK_PIPELINE_STAGE_VERTEX_SHADER_BIT | VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT;
         memoryBarrier.dstAccessMask = VK_ACCESS_SHADER_READ_BIT;
+        memoryBarrier.newLayout = VK_IMAGE_LAYOUT_GENERAL;
+    } else if (destinationUsageMode == VULKAN_TEXTURE_USAGE_MODE_GRAPHICS_STORAGE_READ_WRITE) {
+        dstStages = VK_PIPELINE_STAGE_VERTEX_SHADER_BIT | VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT;
+        memoryBarrier.dstAccessMask = VK_ACCESS_SHADER_READ_BIT | VK_ACCESS_SHADER_WRITE_BIT;
         memoryBarrier.newLayout = VK_IMAGE_LAYOUT_GENERAL;
     } else if (destinationUsageMode == VULKAN_TEXTURE_USAGE_MODE_COMPUTE_STORAGE_READ) {
         dstStages = VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT;
@@ -2822,9 +2875,9 @@ static void VULKAN_INTERNAL_FullTextureMemoryBarrier(
         sourceUsageMode,
         destinationUsageMode,
         0,
-        texture->levelCount,
+        VK_REMAINING_MIP_LEVELS,
         0,
-        texture->layerCount,
+        VK_REMAINING_ARRAY_LAYERS,
         texture);
 }
 
@@ -2865,24 +2918,31 @@ static VulkanBufferUsageModeFlags VULKAN_INTERNAL_DefaultBufferUsageMode(
 
     if (buffer->usage & SDL_GPU_BUFFERUSAGE_VERTEX) {
         flags |= VULKAN_BUFFER_USAGE_MODE_VERTEX_READ;
-    } 
+    }
     if (buffer->usage & SDL_GPU_BUFFERUSAGE_INDEX) {
         flags |= VULKAN_BUFFER_USAGE_MODE_INDEX_READ;
     }
     if (buffer->usage & SDL_GPU_BUFFERUSAGE_INDIRECT) {
         flags |= VULKAN_BUFFER_USAGE_MODE_INDIRECT;
-    } 
+    }
     if (buffer->usage & SDL_GPU_BUFFERUSAGE_GRAPHICS_STORAGE_READ) {
         flags |= VULKAN_BUFFER_USAGE_MODE_GRAPHICS_STORAGE_READ;
     }
     if (buffer->usage & SDL_GPU_BUFFERUSAGE_COMPUTE_STORAGE_READ) {
         flags |= VULKAN_BUFFER_USAGE_MODE_COMPUTE_STORAGE_READ;
     }
+    if (buffer->usage & SDL_GPU_BUFFERUSAGE_QUERY) {
+        flags |= VULKAN_BUFFER_USAGE_MODE_COPY_SOURCE;
+    }
 
     // If no read flags are set, read-write can be the default.
+    if (!flags && buffer->usage & SDL_GPU_BUFFERUSAGE_GRAPHICS_STORAGE_WRITE) {
+        flags |= VULKAN_BUFFER_USAGE_MODE_GRAPHICS_STORAGE_READ_WRITE;
+    }
+
     if (!flags && buffer->usage & SDL_GPU_BUFFERUSAGE_COMPUTE_STORAGE_WRITE) {
         flags = VULKAN_BUFFER_USAGE_MODE_COMPUTE_STORAGE_READ_WRITE;
-    } 
+    }
 
     if (!flags) {
         SDL_LogError(SDL_LOG_CATEGORY_GPU, "Buffer has no default usage mode!");
@@ -2902,6 +2962,10 @@ static VulkanTextureUsageMode VULKAN_INTERNAL_DefaultTextureUsageMode(
         return VULKAN_TEXTURE_USAGE_MODE_SAMPLER;
     } else if (texture->usage & SDL_GPU_TEXTUREUSAGE_GRAPHICS_STORAGE_READ) {
         return VULKAN_TEXTURE_USAGE_MODE_GRAPHICS_STORAGE_READ;
+    } else if (texture->usage & SDL_GPU_TEXTUREUSAGE_GRAPHICS_STORAGE_WRITE) {
+        return VULKAN_TEXTURE_USAGE_MODE_GRAPHICS_STORAGE_READ_WRITE;
+    } else if (texture->usage & SDL_GPU_TEXTUREUSAGE_GRAPHICS_STORAGE_SIMULTANEOUS_READ_WRITE) {
+        return VULKAN_TEXTURE_USAGE_MODE_GRAPHICS_STORAGE_READ_WRITE;
     } else if (texture->usage & SDL_GPU_TEXTUREUSAGE_COLOR_TARGET) {
         return VULKAN_TEXTURE_USAGE_MODE_COLOR_ATTACHMENT;
     } else if (texture->usage & SDL_GPU_TEXTUREUSAGE_DEPTH_STENCIL_TARGET) {
@@ -3154,7 +3218,8 @@ static void VULKAN_INTERNAL_DestroyTexture(
             NULL);
     }
 
-    if (texture->image) {
+    /* Don't free an externally managed VkImage (e.g. XR swapchain images) */
+    if (texture->image && !texture->externallyManaged) {
         renderer->vkDestroyImage(
             renderer->logicalDevice,
             texture->image,
@@ -3213,6 +3278,20 @@ static void VULKAN_INTERNAL_DestroyCommandPool(
         SDL_free(commandBuffer->usedComputePipelines);
         SDL_free(commandBuffer->usedFramebuffers);
         SDL_free(commandBuffer->usedUniformBuffers);
+
+        if (commandBuffer->occlusionQueryPool) {
+            renderer->vkDestroyQueryPool(
+                renderer->logicalDevice,
+                commandBuffer->occlusionQueryPool,
+                NULL);
+        }
+
+        if (commandBuffer->timestampQueryPool) {
+            renderer->vkDestroyQueryPool(
+                renderer->logicalDevice,
+                commandBuffer->timestampQueryPool,
+                NULL);
+        }
 
         SDL_free(commandBuffer);
     }
@@ -3754,8 +3833,8 @@ static bool VULKAN_INTERNAL_AllocateDescriptorsFromPool(
         MAX_TEXTURE_SAMPLERS_PER_STAGE +
         MAX_STORAGE_TEXTURES_PER_STAGE +
         MAX_STORAGE_BUFFERS_PER_STAGE +
-        MAX_COMPUTE_WRITE_TEXTURES +
-        MAX_COMPUTE_WRITE_BUFFERS +
+        MAX_STORAGE_WRITE_TEXTURES +
+        MAX_STORAGE_WRITE_BUFFERS +
         MAX_UNIFORM_BUFFERS_PER_STAGE];
     VkDescriptorPoolCreateInfo descriptorPoolInfo;
     VkDescriptorPool pool;
@@ -3881,8 +3960,8 @@ static DescriptorSetLayout *VULKAN_INTERNAL_FetchDescriptorSetLayout(
         MAX_TEXTURE_SAMPLERS_PER_STAGE +
         MAX_STORAGE_TEXTURES_PER_STAGE +
         MAX_STORAGE_BUFFERS_PER_STAGE +
-        MAX_COMPUTE_WRITE_TEXTURES +
-        MAX_COMPUTE_WRITE_BUFFERS];
+        MAX_STORAGE_WRITE_TEXTURES +
+        MAX_STORAGE_WRITE_BUFFERS];
 
     VkDescriptorSetLayoutCreateInfo descriptorSetLayoutCreateInfo;
     descriptorSetLayoutCreateInfo.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO;
@@ -3994,12 +4073,12 @@ static VulkanGraphicsPipelineResourceLayout *VULKAN_INTERNAL_FetchGraphicsPipeli
     VulkanGraphicsPipelineResourceLayout *pipelineResourceLayout = NULL;
 
     key.vertexSamplerCount = vertexShader->numSamplers;
-    key.vertexStorageTextureCount = vertexShader->numStorageTextures;
-    key.vertexStorageBufferCount = vertexShader->numStorageBuffers;
+    key.vertexStorageTextureCount = vertexShader->numReadonlyStorageTextures;
+    key.vertexStorageBufferCount = vertexShader->numReadonlyStorageBuffers;
     key.vertexUniformBufferCount = vertexShader->numUniformBuffers;
     key.fragmentSamplerCount = fragmentShader->numSamplers;
-    key.fragmentStorageTextureCount = fragmentShader->numStorageTextures;
-    key.fragmentStorageBufferCount = fragmentShader->numStorageBuffers;
+    key.fragmentStorageTextureCount = fragmentShader->numReadonlyStorageTextures;
+    key.fragmentStorageBufferCount = fragmentShader->numReadonlyStorageBuffers;
     key.fragmentUniformBufferCount = fragmentShader->numUniformBuffers;
 
     SDL_LockMutex(renderer->graphicsPipelineLayoutFetchLock);
@@ -4022,10 +4101,10 @@ static VulkanGraphicsPipelineResourceLayout *VULKAN_INTERNAL_FetchGraphicsPipeli
         renderer,
         VK_SHADER_STAGE_VERTEX_BIT,
         vertexShader->numSamplers,
-        vertexShader->numStorageTextures,
-        vertexShader->numStorageBuffers,
-        0,
-        0,
+        vertexShader->numReadonlyStorageTextures,
+        vertexShader->numReadonlyStorageBuffers,
+        vertexShader->numReadWriteStorageTextures,
+        vertexShader->numReadWriteStorageBuffers,
         0);
 
     pipelineResourceLayout->descriptorSetLayouts[1] = VULKAN_INTERNAL_FetchDescriptorSetLayout(
@@ -4042,10 +4121,10 @@ static VulkanGraphicsPipelineResourceLayout *VULKAN_INTERNAL_FetchGraphicsPipeli
         renderer,
         VK_SHADER_STAGE_FRAGMENT_BIT,
         fragmentShader->numSamplers,
-        fragmentShader->numStorageTextures,
-        fragmentShader->numStorageBuffers,
-        0,
-        0,
+        fragmentShader->numReadonlyStorageTextures,
+        fragmentShader->numReadonlyStorageBuffers,
+        fragmentShader->numReadWriteStorageTextures,
+        fragmentShader->numReadWriteStorageBuffers,
         0);
 
     pipelineResourceLayout->descriptorSetLayouts[3] = VULKAN_INTERNAL_FetchDescriptorSetLayout(
@@ -4063,15 +4142,19 @@ static VulkanGraphicsPipelineResourceLayout *VULKAN_INTERNAL_FetchGraphicsPipeli
     descriptorSetLayouts[2] = pipelineResourceLayout->descriptorSetLayouts[2]->descriptorSetLayout;
     descriptorSetLayouts[3] = pipelineResourceLayout->descriptorSetLayouts[3]->descriptorSetLayout;
 
-    pipelineResourceLayout->vertexSamplerCount = vertexShader->numSamplers;
-    pipelineResourceLayout->vertexStorageTextureCount = vertexShader->numStorageTextures;
-    pipelineResourceLayout->vertexStorageBufferCount = vertexShader->numStorageBuffers;
-    pipelineResourceLayout->vertexUniformBufferCount = vertexShader->numUniformBuffers;
+    pipelineResourceLayout->numVertexSamplers = vertexShader->numSamplers;
+    pipelineResourceLayout->numReadonlyVertexStorageTextures = vertexShader->numReadonlyStorageTextures;
+    pipelineResourceLayout->numReadonlyVertexStorageBuffers = vertexShader->numReadonlyStorageBuffers;
+    pipelineResourceLayout->numReadWriteVertexStorageTextures = vertexShader->numReadWriteStorageTextures;
+    pipelineResourceLayout->numReadWriteVertexStorageBuffers = vertexShader->numReadWriteStorageBuffers;
+    pipelineResourceLayout->numVertexUniformBuffers = vertexShader->numUniformBuffers;
 
-    pipelineResourceLayout->fragmentSamplerCount = fragmentShader->numSamplers;
-    pipelineResourceLayout->fragmentStorageTextureCount = fragmentShader->numStorageTextures;
-    pipelineResourceLayout->fragmentStorageBufferCount = fragmentShader->numStorageBuffers;
-    pipelineResourceLayout->fragmentUniformBufferCount = fragmentShader->numUniformBuffers;
+    pipelineResourceLayout->numFragmentSamplers = fragmentShader->numSamplers;
+    pipelineResourceLayout->numReadonlyFragmentStorageTextures = fragmentShader->numReadonlyStorageTextures;
+    pipelineResourceLayout->numReadonlyFragmentStorageBuffers = fragmentShader->numReadonlyStorageBuffers;
+    pipelineResourceLayout->numReadWriteFragmentStorageTextures = fragmentShader->numReadWriteStorageTextures;
+    pipelineResourceLayout->numReadWriteFragmentStorageBuffers = fragmentShader->numReadWriteStorageBuffers;
+    pipelineResourceLayout->numFragmentUniformBuffers = fragmentShader->numUniformBuffers;
 
     // Create the pipeline layout
 
@@ -4238,6 +4321,7 @@ static VulkanBuffer *VULKAN_INTERNAL_CreateBuffer(
     }
 
     if (usageFlags & (SDL_GPU_BUFFERUSAGE_GRAPHICS_STORAGE_READ |
+                      SDL_GPU_BUFFERUSAGE_GRAPHICS_STORAGE_WRITE |
                       SDL_GPU_BUFFERUSAGE_COMPUTE_STORAGE_READ |
                       SDL_GPU_BUFFERUSAGE_COMPUTE_STORAGE_WRITE)) {
         vulkanUsageFlags |= VK_BUFFER_USAGE_STORAGE_BUFFER_BIT;
@@ -4306,7 +4390,7 @@ static VulkanBuffer *VULKAN_INTERNAL_CreateBuffer(
 
     SDL_SetAtomicInt(&buffer->referenceCount, 0);
 
-    if (renderer->debugMode && renderer->supportsDebugUtils && debugName != NULL) {
+    if (renderer->supportsDebugUtils && debugName != NULL) {
         VkDebugUtilsObjectNameInfoEXT nameInfo;
         nameInfo.sType = VK_STRUCTURE_TYPE_DEBUG_UTILS_OBJECT_NAME_INFO_EXT;
         nameInfo.pNext = NULL;
@@ -4779,7 +4863,7 @@ static Uint32 VULKAN_INTERNAL_CreateSwapchain(
     swapchainCreateInfo.imageSharingMode = VK_SHARING_MODE_EXCLUSIVE;
     swapchainCreateInfo.queueFamilyIndexCount = 0;
     swapchainCreateInfo.pQueueFamilyIndices = NULL;
-#ifdef SDL_PLATFORM_ANDROID
+#if defined(SDL_PLATFORM_ANDROID) || defined(SDL_PLATFORM_OPENHARMONY)
     swapchainCreateInfo.preTransform = VK_SURFACE_TRANSFORM_IDENTITY_BIT_KHR;
 #else
     swapchainCreateInfo.preTransform = swapchainSupportDetails.capabilities.currentTransform;
@@ -5174,9 +5258,11 @@ static void VULKAN_INTERNAL_BindGraphicsDescriptorSets(
         (MAX_TEXTURE_SAMPLERS_PER_STAGE +
         MAX_STORAGE_TEXTURES_PER_STAGE +
         MAX_STORAGE_BUFFERS_PER_STAGE +
+        MAX_STORAGE_WRITE_TEXTURES +
+        MAX_STORAGE_WRITE_BUFFERS +
         MAX_UNIFORM_BUFFERS_PER_STAGE) * 2];
-    VkDescriptorBufferInfo bufferInfos[MAX_STORAGE_BUFFERS_PER_STAGE * 2];
-    VkDescriptorImageInfo imageInfos[(MAX_TEXTURE_SAMPLERS_PER_STAGE + MAX_STORAGE_TEXTURES_PER_STAGE) * 2];
+    VkDescriptorBufferInfo bufferInfos[(MAX_STORAGE_BUFFERS_PER_STAGE + MAX_STORAGE_WRITE_BUFFERS) * 2];
+    VkDescriptorImageInfo imageInfos[(MAX_TEXTURE_SAMPLERS_PER_STAGE + MAX_STORAGE_TEXTURES_PER_STAGE + MAX_STORAGE_WRITE_TEXTURES) * 2];
     Uint32 dynamicOffsets[MAX_UNIFORM_BUFFERS_PER_STAGE * 2];
     Uint32 writeCount = 0;
     Uint32 bufferInfoCount = 0;
@@ -5216,7 +5302,9 @@ static void VULKAN_INTERNAL_BindGraphicsDescriptorSets(
             commandBuffer,
             descriptorSetLayout);
 
-        for (Uint32 i = 0; i < resourceLayout->vertexSamplerCount; i += 1) {
+        Uint32 bindingIndex = 0;
+
+        for (Uint32 i = 0; i < resourceLayout->numVertexSamplers; i += 1) {
             VkWriteDescriptorSet *currentWriteDescriptorSet = &writeDescriptorSets[writeCount];
 
             currentWriteDescriptorSet->sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
@@ -5224,7 +5312,7 @@ static void VULKAN_INTERNAL_BindGraphicsDescriptorSets(
             currentWriteDescriptorSet->descriptorCount = 1;
             currentWriteDescriptorSet->descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
             currentWriteDescriptorSet->dstArrayElement = 0;
-            currentWriteDescriptorSet->dstBinding = i;
+            currentWriteDescriptorSet->dstBinding = bindingIndex;
             currentWriteDescriptorSet->dstSet = commandBuffer->vertexResourceDescriptorSet;
             currentWriteDescriptorSet->pTexelBufferView = NULL;
             currentWriteDescriptorSet->pBufferInfo = NULL;
@@ -5237,9 +5325,10 @@ static void VULKAN_INTERNAL_BindGraphicsDescriptorSets(
 
             writeCount += 1;
             imageInfoCount += 1;
+            bindingIndex += 1;
         }
 
-        for (Uint32 i = 0; i < resourceLayout->vertexStorageTextureCount; i += 1) {
+        for (Uint32 i = 0; i < resourceLayout->numReadonlyVertexStorageTextures; i += 1) {
             VkWriteDescriptorSet *currentWriteDescriptorSet = &writeDescriptorSets[writeCount];
 
             currentWriteDescriptorSet->sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
@@ -5247,22 +5336,23 @@ static void VULKAN_INTERNAL_BindGraphicsDescriptorSets(
             currentWriteDescriptorSet->descriptorCount = 1;
             currentWriteDescriptorSet->descriptorType = VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE; // Yes, we are declaring a storage image as a sampled image, because shaders are stupid.
             currentWriteDescriptorSet->dstArrayElement = 0;
-            currentWriteDescriptorSet->dstBinding = resourceLayout->vertexSamplerCount + i;
+            currentWriteDescriptorSet->dstBinding = bindingIndex;
             currentWriteDescriptorSet->dstSet = commandBuffer->vertexResourceDescriptorSet;
             currentWriteDescriptorSet->pTexelBufferView = NULL;
             currentWriteDescriptorSet->pBufferInfo = NULL;
 
             imageInfos[imageInfoCount].sampler = VK_NULL_HANDLE;
-            imageInfos[imageInfoCount].imageView = commandBuffer->vertexStorageTextureViewBindings[i];
+            imageInfos[imageInfoCount].imageView = commandBuffer->readOnlyVertexStorageTextureViewBindings[i];
             imageInfos[imageInfoCount].imageLayout = VK_IMAGE_LAYOUT_GENERAL;
 
             currentWriteDescriptorSet->pImageInfo = &imageInfos[imageInfoCount];
 
             writeCount += 1;
             imageInfoCount += 1;
+            bindingIndex += 1;
         }
 
-        for (Uint32 i = 0; i < resourceLayout->vertexStorageBufferCount; i += 1) {
+        for (Uint32 i = 0; i < resourceLayout->numReadonlyVertexStorageBuffers; i += 1) {
             VkWriteDescriptorSet *currentWriteDescriptorSet = &writeDescriptorSets[writeCount];
 
             currentWriteDescriptorSet->sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
@@ -5270,12 +5360,12 @@ static void VULKAN_INTERNAL_BindGraphicsDescriptorSets(
             currentWriteDescriptorSet->descriptorCount = 1;
             currentWriteDescriptorSet->descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER;
             currentWriteDescriptorSet->dstArrayElement = 0;
-            currentWriteDescriptorSet->dstBinding = resourceLayout->vertexSamplerCount + resourceLayout->vertexStorageTextureCount + i;
+            currentWriteDescriptorSet->dstBinding = bindingIndex;
             currentWriteDescriptorSet->dstSet = commandBuffer->vertexResourceDescriptorSet;
             currentWriteDescriptorSet->pTexelBufferView = NULL;
             currentWriteDescriptorSet->pImageInfo = NULL;
 
-            bufferInfos[bufferInfoCount].buffer = commandBuffer->vertexStorageBufferBindings[i];
+            bufferInfos[bufferInfoCount].buffer = commandBuffer->readOnlyVertexStorageBufferBindings[i];
             bufferInfos[bufferInfoCount].offset = 0;
             bufferInfos[bufferInfoCount].range = VK_WHOLE_SIZE;
 
@@ -5283,6 +5373,55 @@ static void VULKAN_INTERNAL_BindGraphicsDescriptorSets(
 
             writeCount += 1;
             bufferInfoCount += 1;
+            bindingIndex += 1;
+        }
+
+        for (Uint32 i = 0; i < resourceLayout->numReadWriteVertexStorageTextures; i += 1) {
+            VkWriteDescriptorSet *currentWriteDescriptorSet = &writeDescriptorSets[writeCount];
+
+            currentWriteDescriptorSet->sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
+            currentWriteDescriptorSet->pNext = NULL;
+            currentWriteDescriptorSet->descriptorCount = 1;
+            currentWriteDescriptorSet->descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_IMAGE;
+            currentWriteDescriptorSet->dstArrayElement = 0;
+            currentWriteDescriptorSet->dstBinding = bindingIndex;
+            currentWriteDescriptorSet->dstSet = commandBuffer->vertexResourceDescriptorSet;
+            currentWriteDescriptorSet->pTexelBufferView = NULL;
+            currentWriteDescriptorSet->pBufferInfo = NULL;
+
+            imageInfos[imageInfoCount].sampler = VK_NULL_HANDLE;
+            imageInfos[imageInfoCount].imageView = commandBuffer->readWriteVertexStorageTextureViewBindings[i];
+            imageInfos[imageInfoCount].imageLayout = VK_IMAGE_LAYOUT_GENERAL;
+
+            currentWriteDescriptorSet->pImageInfo = &imageInfos[imageInfoCount];
+
+            writeCount += 1;
+            imageInfoCount += 1;
+            bindingIndex += 1;
+        }
+
+        for (Uint32 i = 0; i < resourceLayout->numReadWriteVertexStorageBuffers; i += 1) {
+            VkWriteDescriptorSet *currentWriteDescriptorSet = &writeDescriptorSets[writeCount];
+
+            currentWriteDescriptorSet->sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
+            currentWriteDescriptorSet->pNext = NULL;
+            currentWriteDescriptorSet->descriptorCount = 1;
+            currentWriteDescriptorSet->descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER;
+            currentWriteDescriptorSet->dstArrayElement = 0;
+            currentWriteDescriptorSet->dstBinding = bindingIndex;
+            currentWriteDescriptorSet->dstSet = commandBuffer->vertexResourceDescriptorSet;
+            currentWriteDescriptorSet->pTexelBufferView = NULL;
+            currentWriteDescriptorSet->pImageInfo = NULL;
+
+            bufferInfos[bufferInfoCount].buffer = commandBuffer->readWriteVertexStorageBufferBindings[i];
+            bufferInfos[bufferInfoCount].offset = 0;
+            bufferInfos[bufferInfoCount].range = VK_WHOLE_SIZE;
+
+            currentWriteDescriptorSet->pBufferInfo = &bufferInfos[bufferInfoCount];
+
+            writeCount += 1;
+            bufferInfoCount += 1;
+            bindingIndex += 1;
         }
 
         commandBuffer->needNewVertexResourceDescriptorSet = false;
@@ -5296,7 +5435,7 @@ static void VULKAN_INTERNAL_BindGraphicsDescriptorSets(
             commandBuffer,
             descriptorSetLayout);
 
-        for (Uint32 i = 0; i < resourceLayout->vertexUniformBufferCount; i += 1) {
+        for (Uint32 i = 0; i < resourceLayout->numVertexUniformBuffers; i += 1) {
             VkWriteDescriptorSet *currentWriteDescriptorSet = &writeDescriptorSets[writeCount];
 
             currentWriteDescriptorSet->sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
@@ -5322,7 +5461,7 @@ static void VULKAN_INTERNAL_BindGraphicsDescriptorSets(
         commandBuffer->needNewVertexUniformDescriptorSet = false;
     }
 
-    for (Uint32 i = 0; i < resourceLayout->vertexUniformBufferCount; i += 1) {
+    for (Uint32 i = 0; i < resourceLayout->numVertexUniformBuffers; i += 1) {
         dynamicOffsets[dynamicOffsetCount] = commandBuffer->vertexUniformBuffers[i]->drawOffset;
         dynamicOffsetCount += 1;
     }
@@ -5335,7 +5474,9 @@ static void VULKAN_INTERNAL_BindGraphicsDescriptorSets(
             commandBuffer,
             descriptorSetLayout);
 
-        for (Uint32 i = 0; i < resourceLayout->fragmentSamplerCount; i += 1) {
+        Uint32 bindingIndex = 0;
+
+        for (Uint32 i = 0; i < resourceLayout->numFragmentSamplers; i += 1) {
             VkWriteDescriptorSet *currentWriteDescriptorSet = &writeDescriptorSets[writeCount];
 
             currentWriteDescriptorSet->sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
@@ -5343,7 +5484,7 @@ static void VULKAN_INTERNAL_BindGraphicsDescriptorSets(
             currentWriteDescriptorSet->descriptorCount = 1;
             currentWriteDescriptorSet->descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
             currentWriteDescriptorSet->dstArrayElement = 0;
-            currentWriteDescriptorSet->dstBinding = i;
+            currentWriteDescriptorSet->dstBinding = bindingIndex;
             currentWriteDescriptorSet->dstSet = commandBuffer->fragmentResourceDescriptorSet;
             currentWriteDescriptorSet->pTexelBufferView = NULL;
             currentWriteDescriptorSet->pBufferInfo = NULL;
@@ -5356,9 +5497,10 @@ static void VULKAN_INTERNAL_BindGraphicsDescriptorSets(
 
             writeCount += 1;
             imageInfoCount += 1;
+            bindingIndex += 1;
         }
 
-        for (Uint32 i = 0; i < resourceLayout->fragmentStorageTextureCount; i += 1) {
+        for (Uint32 i = 0; i < resourceLayout->numReadonlyFragmentStorageTextures; i += 1) {
             VkWriteDescriptorSet *currentWriteDescriptorSet = &writeDescriptorSets[writeCount];
 
             currentWriteDescriptorSet->sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
@@ -5366,22 +5508,23 @@ static void VULKAN_INTERNAL_BindGraphicsDescriptorSets(
             currentWriteDescriptorSet->descriptorCount = 1;
             currentWriteDescriptorSet->descriptorType = VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE; // Yes, we are declaring a storage image as a sampled image, because shaders are stupid.
             currentWriteDescriptorSet->dstArrayElement = 0;
-            currentWriteDescriptorSet->dstBinding = resourceLayout->fragmentSamplerCount + i;
+            currentWriteDescriptorSet->dstBinding = bindingIndex;
             currentWriteDescriptorSet->dstSet = commandBuffer->fragmentResourceDescriptorSet;
             currentWriteDescriptorSet->pTexelBufferView = NULL;
             currentWriteDescriptorSet->pBufferInfo = NULL;
 
             imageInfos[imageInfoCount].sampler = VK_NULL_HANDLE;
-            imageInfos[imageInfoCount].imageView = commandBuffer->fragmentStorageTextureViewBindings[i];
+            imageInfos[imageInfoCount].imageView = commandBuffer->readOnlyFragmentStorageTextureViewBindings[i];
             imageInfos[imageInfoCount].imageLayout = VK_IMAGE_LAYOUT_GENERAL;
 
             currentWriteDescriptorSet->pImageInfo = &imageInfos[imageInfoCount];
 
             writeCount += 1;
             imageInfoCount += 1;
+            bindingIndex += 1;
         }
 
-        for (Uint32 i = 0; i < resourceLayout->fragmentStorageBufferCount; i += 1) {
+        for (Uint32 i = 0; i < resourceLayout->numReadonlyFragmentStorageBuffers; i += 1) {
             VkWriteDescriptorSet *currentWriteDescriptorSet = &writeDescriptorSets[writeCount];
 
             currentWriteDescriptorSet->sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
@@ -5389,12 +5532,12 @@ static void VULKAN_INTERNAL_BindGraphicsDescriptorSets(
             currentWriteDescriptorSet->descriptorCount = 1;
             currentWriteDescriptorSet->descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER;
             currentWriteDescriptorSet->dstArrayElement = 0;
-            currentWriteDescriptorSet->dstBinding = resourceLayout->fragmentSamplerCount + resourceLayout->fragmentStorageTextureCount + i;
+            currentWriteDescriptorSet->dstBinding = bindingIndex;
             currentWriteDescriptorSet->dstSet = commandBuffer->fragmentResourceDescriptorSet;
             currentWriteDescriptorSet->pTexelBufferView = NULL;
             currentWriteDescriptorSet->pImageInfo = NULL;
 
-            bufferInfos[bufferInfoCount].buffer = commandBuffer->fragmentStorageBufferBindings[i];
+            bufferInfos[bufferInfoCount].buffer = commandBuffer->readOnlyFragmentStorageBufferBindings[i];
             bufferInfos[bufferInfoCount].offset = 0;
             bufferInfos[bufferInfoCount].range = VK_WHOLE_SIZE;
 
@@ -5402,6 +5545,55 @@ static void VULKAN_INTERNAL_BindGraphicsDescriptorSets(
 
             writeCount += 1;
             bufferInfoCount += 1;
+            bindingIndex += 1;
+        }
+
+        for (Uint32 i = 0; i < resourceLayout->numReadWriteFragmentStorageTextures; i += 1) {
+            VkWriteDescriptorSet *currentWriteDescriptorSet = &writeDescriptorSets[writeCount];
+
+            currentWriteDescriptorSet->sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
+            currentWriteDescriptorSet->pNext = NULL;
+            currentWriteDescriptorSet->descriptorCount = 1;
+            currentWriteDescriptorSet->descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_IMAGE;
+            currentWriteDescriptorSet->dstArrayElement = 0;
+            currentWriteDescriptorSet->dstBinding = bindingIndex;
+            currentWriteDescriptorSet->dstSet = commandBuffer->fragmentResourceDescriptorSet;
+            currentWriteDescriptorSet->pTexelBufferView = NULL;
+            currentWriteDescriptorSet->pBufferInfo = NULL;
+
+            imageInfos[imageInfoCount].sampler = VK_NULL_HANDLE;
+            imageInfos[imageInfoCount].imageView = commandBuffer->readWriteFragmentStorageTextureViewBindings[i];
+            imageInfos[imageInfoCount].imageLayout = VK_IMAGE_LAYOUT_GENERAL;
+
+            currentWriteDescriptorSet->pImageInfo = &imageInfos[imageInfoCount];
+
+            writeCount += 1;
+            imageInfoCount += 1;
+            bindingIndex += 1;
+        }
+
+        for (Uint32 i = 0; i < resourceLayout->numReadWriteFragmentStorageBuffers; i += 1) {
+            VkWriteDescriptorSet *currentWriteDescriptorSet = &writeDescriptorSets[writeCount];
+
+            currentWriteDescriptorSet->sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
+            currentWriteDescriptorSet->pNext = NULL;
+            currentWriteDescriptorSet->descriptorCount = 1;
+            currentWriteDescriptorSet->descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER;
+            currentWriteDescriptorSet->dstArrayElement = 0;
+            currentWriteDescriptorSet->dstBinding = bindingIndex;
+            currentWriteDescriptorSet->dstSet = commandBuffer->fragmentResourceDescriptorSet;
+            currentWriteDescriptorSet->pTexelBufferView = NULL;
+            currentWriteDescriptorSet->pImageInfo = NULL;
+
+            bufferInfos[bufferInfoCount].buffer = commandBuffer->readWriteFragmentStorageBufferBindings[i];
+            bufferInfos[bufferInfoCount].offset = 0;
+            bufferInfos[bufferInfoCount].range = VK_WHOLE_SIZE;
+
+            currentWriteDescriptorSet->pBufferInfo = &bufferInfos[bufferInfoCount];
+
+            writeCount += 1;
+            bufferInfoCount += 1;
+            bindingIndex += 1;
         }
 
         commandBuffer->needNewFragmentResourceDescriptorSet = false;
@@ -5415,7 +5607,7 @@ static void VULKAN_INTERNAL_BindGraphicsDescriptorSets(
             commandBuffer,
             descriptorSetLayout);
 
-        for (Uint32 i = 0; i < resourceLayout->fragmentUniformBufferCount; i += 1) {
+        for (Uint32 i = 0; i < resourceLayout->numFragmentUniformBuffers; i += 1) {
             VkWriteDescriptorSet *currentWriteDescriptorSet = &writeDescriptorSets[writeCount];
 
             currentWriteDescriptorSet->sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
@@ -5441,7 +5633,7 @@ static void VULKAN_INTERNAL_BindGraphicsDescriptorSets(
         commandBuffer->needNewFragmentUniformDescriptorSet = false;
     }
 
-    for (Uint32 i = 0; i < resourceLayout->fragmentUniformBufferCount; i += 1) {
+    for (Uint32 i = 0; i < resourceLayout->numFragmentUniformBuffers; i += 1) {
         dynamicOffsets[dynamicOffsetCount] = commandBuffer->fragmentUniformBuffers[i]->drawOffset;
         dynamicOffsetCount += 1;
     }
@@ -5598,7 +5790,7 @@ static void VULKAN_INTERNAL_SetBufferName(
 {
     VkDebugUtilsObjectNameInfoEXT nameInfo;
 
-    if (renderer->debugMode && renderer->supportsDebugUtils) {
+    if (renderer->supportsDebugUtils) {
         nameInfo.sType = VK_STRUCTURE_TYPE_DEBUG_UTILS_OBJECT_NAME_INFO_EXT;
         nameInfo.pNext = NULL;
         nameInfo.pObjectName = text;
@@ -5618,24 +5810,15 @@ static void VULKAN_SetBufferName(
 {
     VulkanRenderer *renderer = (VulkanRenderer *)driverData;
     VulkanBufferContainer *container = (VulkanBufferContainer *)buffer;
-    size_t textLength = SDL_strlen(text) + 1;
 
-    if (renderer->debugMode && renderer->supportsDebugUtils) {
-        container->debugName = SDL_realloc(
-            container->debugName,
-            textLength);
+    SDL_free(container->debugName);
+    container->debugName = SDL_strdup(text);
 
-        SDL_utf8strlcpy(
-            container->debugName,
-            text,
-            textLength);
-
-        for (Uint32 i = 0; i < container->bufferCount; i += 1) {
-            VULKAN_INTERNAL_SetBufferName(
-                renderer,
-                container->buffers[i],
-                text);
-        }
+    for (Uint32 i = 0; i < container->bufferCount; i += 1) {
+        VULKAN_INTERNAL_SetBufferName(
+            renderer,
+            container->buffers[i],
+            text);
     }
 }
 
@@ -5646,7 +5829,7 @@ static void VULKAN_INTERNAL_SetTextureName(
 {
     VkDebugUtilsObjectNameInfoEXT nameInfo;
 
-    if (renderer->debugMode && renderer->supportsDebugUtils) {
+    if (renderer->supportsDebugUtils) {
         nameInfo.sType = VK_STRUCTURE_TYPE_DEBUG_UTILS_OBJECT_NAME_INFO_EXT;
         nameInfo.pNext = NULL;
         nameInfo.pObjectName = text;
@@ -5666,24 +5849,15 @@ static void VULKAN_SetTextureName(
 {
     VulkanRenderer *renderer = (VulkanRenderer *)driverData;
     VulkanTextureContainer *container = (VulkanTextureContainer *)texture;
-    size_t textLength = SDL_strlen(text) + 1;
 
-    if (renderer->debugMode && renderer->supportsDebugUtils) {
-        container->debugName = SDL_realloc(
-            container->debugName,
-            textLength);
+    SDL_free(container->debugName);
+    container->debugName = SDL_strdup(text);
 
-        SDL_utf8strlcpy(
-            container->debugName,
-            text,
-            textLength);
-
-        for (Uint32 i = 0; i < container->textureCount; i += 1) {
-            VULKAN_INTERNAL_SetTextureName(
-                renderer,
-                container->textures[i],
-                text);
-        }
+    for (Uint32 i = 0; i < container->textureCount; i += 1) {
+        VULKAN_INTERNAL_SetTextureName(
+            renderer,
+            container->textures[i],
+            text);
     }
 }
 
@@ -5738,7 +5912,8 @@ static void VULKAN_PopDebugGroup(
 
 static VulkanTexture *VULKAN_INTERNAL_CreateTexture(
     VulkanRenderer *renderer,
-    const SDL_GPUTextureCreateInfo *createinfo)
+    const SDL_GPUTextureCreateInfo *createinfo,
+    const char *debugName)
 {
     VkResult vulkanResult;
     VkImageCreateInfo imageCreateInfo;
@@ -5786,7 +5961,9 @@ static VulkanTexture *VULKAN_INTERNAL_CreateTexture(
         vkUsageFlags |= VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT;
     }
     if (createinfo->usage & (SDL_GPU_TEXTUREUSAGE_COMPUTE_STORAGE_WRITE |
-                             SDL_GPU_TEXTUREUSAGE_COMPUTE_STORAGE_SIMULTANEOUS_READ_WRITE)) {
+                             SDL_GPU_TEXTUREUSAGE_COMPUTE_STORAGE_SIMULTANEOUS_READ_WRITE |
+                             SDL_GPU_TEXTUREUSAGE_GRAPHICS_STORAGE_WRITE |
+                             SDL_GPU_TEXTUREUSAGE_GRAPHICS_STORAGE_SIMULTANEOUS_READ_WRITE)) {
         vkUsageFlags |= VK_IMAGE_USAGE_STORAGE_BIT;
     }
 
@@ -5825,11 +6002,6 @@ static VulkanTexture *VULKAN_INTERNAL_CreateTexture(
         &texture->usedRegion);
 
     if (bindResult != 1) {
-        renderer->vkDestroyImage(
-            renderer->logicalDevice,
-            texture->image,
-            NULL);
-
         VULKAN_INTERNAL_DestroyTexture(renderer, texture);
         SET_STRING_ERROR_AND_RETURN("Unable to bind memory for texture!", NULL);
     }
@@ -5920,7 +6092,12 @@ static VulkanTexture *VULKAN_INTERNAL_CreateTexture(
                 }
             }
 
-            if ((createinfo->usage & SDL_GPU_TEXTUREUSAGE_COMPUTE_STORAGE_WRITE) || (createinfo->usage & SDL_GPU_TEXTUREUSAGE_COMPUTE_STORAGE_SIMULTANEOUS_READ_WRITE)) {
+            if (
+                (createinfo->usage & SDL_GPU_TEXTUREUSAGE_COMPUTE_STORAGE_WRITE) ||
+                (createinfo->usage & SDL_GPU_TEXTUREUSAGE_COMPUTE_STORAGE_SIMULTANEOUS_READ_WRITE) ||
+                (createinfo->usage & SDL_GPU_TEXTUREUSAGE_GRAPHICS_STORAGE_WRITE) ||
+                (createinfo->usage & SDL_GPU_TEXTUREUSAGE_GRAPHICS_STORAGE_SIMULTANEOUS_READ_WRITE)
+            ) {
                 if (!VULKAN_INTERNAL_CreateSubresourceView(
                     renderer,
                     createinfo,
@@ -5955,17 +6132,8 @@ static VulkanTexture *VULKAN_INTERNAL_CreateTexture(
     }
 
     // Set debug name if applicable
-    if (renderer->debugMode && renderer->supportsDebugUtils && SDL_HasProperty(createinfo->props, SDL_PROP_GPU_TEXTURE_CREATE_NAME_STRING)) {
-        VkDebugUtilsObjectNameInfoEXT nameInfo;
-        nameInfo.sType = VK_STRUCTURE_TYPE_DEBUG_UTILS_OBJECT_NAME_INFO_EXT;
-        nameInfo.pNext = NULL;
-        nameInfo.pObjectName = SDL_GetStringProperty(createinfo->props, SDL_PROP_GPU_TEXTURE_CREATE_NAME_STRING, NULL);
-        nameInfo.objectType = VK_OBJECT_TYPE_IMAGE;
-        nameInfo.objectHandle = (uint64_t)texture->image;
-
-        renderer->vkSetDebugUtilsObjectNameEXT(
-            renderer->logicalDevice,
-            &nameInfo);
+    if (debugName != NULL) {
+        VULKAN_INTERNAL_SetTextureName(renderer, texture, debugName);
     }
 
     return texture;
@@ -6034,7 +6202,8 @@ static void VULKAN_INTERNAL_CycleActiveTexture(
     // No texture is available, generate a new one.
     texture = VULKAN_INTERNAL_CreateTexture(
         renderer,
-        &container->header.info);
+        &container->header.info,
+        container->debugName);
 
     if (!texture) {
         return;
@@ -6129,7 +6298,7 @@ static VkRenderPass VULKAN_INTERNAL_CreateRenderPass(
     VulkanRenderer *renderer,
     const SDL_GPUColorTargetInfo *colorTargetInfos,
     Uint32 numColorTargets,
-    const SDL_GPUDepthStencilTargetInfo *depthStencilTargetInfo)
+    const SDL_GPUDepthStencilTargetInfo2 *depthStencilTargetInfo)
 {
     VkResult vulkanResult;
     VkAttachmentDescription attachmentDescriptions[2 * MAX_COLOR_TARGET_BINDINGS + 1 /* depth */];
@@ -6648,7 +6817,7 @@ static SDL_GPUGraphicsPipeline *VULKAN_CreateGraphicsPipeline(
 
     SDL_SetAtomicInt(&graphicsPipeline->referenceCount, 0);
 
-    if (renderer->debugMode && renderer->supportsDebugUtils && SDL_HasProperty(createinfo->props, SDL_PROP_GPU_GRAPHICSPIPELINE_CREATE_NAME_STRING)) {
+    if (renderer->supportsDebugUtils && SDL_HasProperty(createinfo->props, SDL_PROP_GPU_GRAPHICSPIPELINE_CREATE_NAME_STRING)) {
         VkDebugUtilsObjectNameInfoEXT nameInfo;
         nameInfo.sType = VK_STRUCTURE_TYPE_DEBUG_UTILS_OBJECT_NAME_INFO_EXT;
         nameInfo.pNext = NULL;
@@ -6662,14 +6831,18 @@ static SDL_GPUGraphicsPipeline *VULKAN_CreateGraphicsPipeline(
     }
 
     // Put this data in the pipeline we can do validation in gpu.c
-    graphicsPipeline->header.num_vertex_samplers = graphicsPipeline->resourceLayout->vertexSamplerCount;
-    graphicsPipeline->header.num_vertex_storage_buffers = graphicsPipeline->resourceLayout->vertexStorageBufferCount;
-    graphicsPipeline->header.num_vertex_storage_textures = graphicsPipeline->resourceLayout->vertexStorageTextureCount;
-    graphicsPipeline->header.num_vertex_uniform_buffers = graphicsPipeline->resourceLayout->vertexUniformBufferCount;
-    graphicsPipeline->header.num_fragment_samplers = graphicsPipeline->resourceLayout->fragmentSamplerCount;
-    graphicsPipeline->header.num_fragment_storage_buffers = graphicsPipeline->resourceLayout->fragmentStorageBufferCount;
-    graphicsPipeline->header.num_fragment_storage_textures = graphicsPipeline->resourceLayout->fragmentStorageTextureCount;
-    graphicsPipeline->header.num_fragment_uniform_buffers = graphicsPipeline->resourceLayout->fragmentUniformBufferCount;
+    graphicsPipeline->header.num_vertex_samplers = graphicsPipeline->resourceLayout->numVertexSamplers;
+    graphicsPipeline->header.num_vertex_readonly_storage_buffers = graphicsPipeline->resourceLayout->numReadonlyVertexStorageBuffers;
+    graphicsPipeline->header.num_vertex_readonly_storage_textures = graphicsPipeline->resourceLayout->numReadonlyVertexStorageTextures;
+    graphicsPipeline->header.num_vertex_readwrite_storage_buffers = graphicsPipeline->resourceLayout->numReadWriteVertexStorageBuffers;
+    graphicsPipeline->header.num_vertex_readwrite_storage_textures = graphicsPipeline->resourceLayout->numReadWriteVertexStorageTextures;
+    graphicsPipeline->header.num_vertex_uniform_buffers = graphicsPipeline->resourceLayout->numVertexUniformBuffers;
+    graphicsPipeline->header.num_fragment_samplers = graphicsPipeline->resourceLayout->numFragmentSamplers;
+    graphicsPipeline->header.num_fragment_readonly_storage_buffers = graphicsPipeline->resourceLayout->numReadonlyFragmentStorageBuffers;
+    graphicsPipeline->header.num_fragment_readonly_storage_textures = graphicsPipeline->resourceLayout->numReadonlyFragmentStorageTextures;
+    graphicsPipeline->header.num_fragment_readwrite_storage_buffers = graphicsPipeline->resourceLayout->numReadWriteFragmentStorageBuffers;
+    graphicsPipeline->header.num_fragment_readwrite_storage_textures = graphicsPipeline->resourceLayout->numReadWriteFragmentStorageTextures;
+    graphicsPipeline->header.num_fragment_uniform_buffers = graphicsPipeline->resourceLayout->numFragmentUniformBuffers;
 
     return (SDL_GPUGraphicsPipeline *)graphicsPipeline;
 }
@@ -6775,7 +6948,7 @@ static SDL_GPUComputePipeline *VULKAN_CreateComputePipeline(
 
     SDL_SetAtomicInt(&vulkanComputePipeline->referenceCount, 0);
 
-    if (renderer->debugMode && renderer->supportsDebugUtils && SDL_HasProperty(createinfo->props, SDL_PROP_GPU_COMPUTEPIPELINE_CREATE_NAME_STRING)) {
+    if (renderer->supportsDebugUtils && SDL_HasProperty(createinfo->props, SDL_PROP_GPU_COMPUTEPIPELINE_CREATE_NAME_STRING)) {
         VkDebugUtilsObjectNameInfoEXT nameInfo;
         nameInfo.sType = VK_STRUCTURE_TYPE_DEBUG_UTILS_OBJECT_NAME_INFO_EXT;
         nameInfo.pNext = NULL;
@@ -6840,7 +7013,7 @@ static SDL_GPUSampler *VULKAN_CreateSampler(
 
     SDL_SetAtomicInt(&vulkanSampler->referenceCount, 0);
 
-    if (renderer->debugMode && renderer->supportsDebugUtils && SDL_HasProperty(createinfo->props, SDL_PROP_GPU_SAMPLER_CREATE_NAME_STRING)) {
+    if (renderer->supportsDebugUtils && SDL_HasProperty(createinfo->props, SDL_PROP_GPU_SAMPLER_CREATE_NAME_STRING)) {
         VkDebugUtilsObjectNameInfoEXT nameInfo;
         nameInfo.sType = VK_STRUCTURE_TYPE_DEBUG_UTILS_OBJECT_NAME_INFO_EXT;
         nameInfo.pNext = NULL;
@@ -6858,7 +7031,7 @@ static SDL_GPUSampler *VULKAN_CreateSampler(
 
 static SDL_GPUShader *VULKAN_CreateShader(
     SDL_GPURenderer *driverData,
-    const SDL_GPUShaderCreateInfo *createinfo)
+    const SDL_GPUShaderCreateInfo2 *createinfo)
 {
     VulkanShader *vulkanShader;
     VkResult vulkanResult;
@@ -6894,17 +7067,19 @@ static SDL_GPUShader *VULKAN_CreateShader(
     vulkanShader->entrypointName = SDL_strdup(entrypoint);
     vulkanShader->stage = createinfo->stage;
     vulkanShader->numSamplers = createinfo->num_samplers;
-    vulkanShader->numStorageTextures = createinfo->num_storage_textures;
-    vulkanShader->numStorageBuffers = createinfo->num_storage_buffers;
+    vulkanShader->numReadonlyStorageTextures = createinfo->num_readonly_storage_textures;
+    vulkanShader->numReadonlyStorageBuffers = createinfo->num_readonly_storage_buffers;
+    vulkanShader->numReadWriteStorageTextures = createinfo->num_readwrite_storage_textures;
+    vulkanShader->numReadWriteStorageBuffers = createinfo->num_readwrite_storage_buffers;
     vulkanShader->numUniformBuffers = createinfo->num_uniform_buffers;
 
     SDL_SetAtomicInt(&vulkanShader->referenceCount, 0);
 
-    if (renderer->debugMode && SDL_HasProperty(createinfo->props, SDL_PROP_GPU_SHADER_CREATE_NAME_STRING)) {
+    if (renderer->supportsDebugUtils && SDL_HasProperty(createinfo->props, SDL_PROP_GPU_SHADER_CREATE_NAME_STRING)) {
         VkDebugUtilsObjectNameInfoEXT nameInfo;
         nameInfo.sType = VK_STRUCTURE_TYPE_DEBUG_UTILS_OBJECT_NAME_INFO_EXT;
         nameInfo.pNext = NULL;
-        nameInfo.pObjectName = SDL_GetStringProperty(createinfo->props, SDL_PROP_GPU_SHADER_CREATE_NAME_STRING, NULL);
+        nameInfo.pObjectName = createinfo->debug_name;
         nameInfo.objectType = VK_OBJECT_TYPE_SHADER_MODULE;
         nameInfo.objectHandle = (uint64_t)vulkanShader->shaderModule;
 
@@ -6937,7 +7112,8 @@ static SDL_GPUTexture *VULKAN_CreateTexture(
 
     texture = VULKAN_INTERNAL_CreateTexture(
         renderer,
-        createinfo);
+        createinfo,
+        SDL_GetStringProperty(createinfo->props, SDL_PROP_GPU_TEXTURE_CREATE_NAME_STRING, NULL));
 
     if (texture == NULL) {
         return NULL;
@@ -7257,7 +7433,7 @@ static VkRenderPass VULKAN_INTERNAL_FetchRenderPass(
     VulkanRenderer *renderer,
     const SDL_GPUColorTargetInfo *colorTargetInfos,
     Uint32 numColorTargets,
-    const SDL_GPUDepthStencilTargetInfo *depthStencilTargetInfo)
+    const SDL_GPUDepthStencilTargetInfo2 *depthStencilTargetInfo)
 {
     VulkanRenderPassHashTableValue *renderPassWrapper = NULL;
     VkRenderPass renderPassHandle;
@@ -7345,7 +7521,7 @@ static VulkanFramebuffer *VULKAN_INTERNAL_FetchFramebuffer(
     VkRenderPass renderPass,
     const SDL_GPUColorTargetInfo *colorTargetInfos,
     Uint32 numColorTargets,
-    const SDL_GPUDepthStencilTargetInfo *depthStencilTargetInfo,
+    const SDL_GPUDepthStencilTargetInfo2 *depthStencilTargetInfo,
     Uint32 width,
     Uint32 height)
 {
@@ -7377,8 +7553,8 @@ static VulkanFramebuffer *VULKAN_INTERNAL_FetchFramebuffer(
             VulkanTextureContainer *resolveTextureContainer = (VulkanTextureContainer *)colorTargetInfos[i].resolve_texture;
             VulkanTextureSubresource *resolveSubresource = VULKAN_INTERNAL_FetchTextureSubresource(
                 resolveTextureContainer,
-                colorTargetInfos[i].layer_or_depth_plane,
-                colorTargetInfos[i].mip_level);
+                colorTargetInfos[i].resolve_layer,
+                colorTargetInfos[i].resolve_mip_level);
 
             key.resolveAttachmentViews[key.numResolveAttachments] = resolveSubresource->renderTargetViews[0];
             key.numResolveAttachments += 1;
@@ -7647,12 +7823,12 @@ static void VULKAN_BindVertexStorageTextures(
     for (Uint32 i = 0; i < numBindings; i += 1) {
         VulkanTextureContainer *textureContainer = (VulkanTextureContainer *)storageTextures[i];
 
-        if (vulkanCommandBuffer->vertexStorageTextureViewBindings[firstSlot + i] != textureContainer->activeTexture->fullView) {
+        if (vulkanCommandBuffer->readOnlyVertexStorageTextureViewBindings[firstSlot + i] != textureContainer->activeTexture->fullView) {
             VULKAN_INTERNAL_TrackTexture(
                 vulkanCommandBuffer,
                 textureContainer->activeTexture);
 
-            vulkanCommandBuffer->vertexStorageTextureViewBindings[firstSlot + i] = textureContainer->activeTexture->fullView;
+            vulkanCommandBuffer->readOnlyVertexStorageTextureViewBindings[firstSlot + i] = textureContainer->activeTexture->fullView;
             vulkanCommandBuffer->needNewVertexResourceDescriptorSet = true;
         }
     }
@@ -7669,12 +7845,12 @@ static void VULKAN_BindVertexStorageBuffers(
     for (Uint32 i = 0; i < numBindings; i += 1) {
         VulkanBufferContainer *bufferContainer = (VulkanBufferContainer *)storageBuffers[i];
 
-        if (vulkanCommandBuffer->vertexStorageBufferBindings[firstSlot + i] != bufferContainer->activeBuffer->buffer) {
+        if (vulkanCommandBuffer->readOnlyVertexStorageBufferBindings[firstSlot + i] != bufferContainer->activeBuffer->buffer) {
             VULKAN_INTERNAL_TrackBuffer(
                 vulkanCommandBuffer,
                 bufferContainer->activeBuffer);
 
-            vulkanCommandBuffer->vertexStorageBufferBindings[firstSlot + i] = bufferContainer->activeBuffer->buffer;
+            vulkanCommandBuffer->readOnlyVertexStorageBufferBindings[firstSlot + i] = bufferContainer->activeBuffer->buffer;
             vulkanCommandBuffer->needNewVertexResourceDescriptorSet = true;
         }
     }
@@ -7723,12 +7899,12 @@ static void VULKAN_BindFragmentStorageTextures(
     for (Uint32 i = 0; i < numBindings; i += 1) {
         VulkanTextureContainer *textureContainer = (VulkanTextureContainer *)storageTextures[i];
 
-        if (vulkanCommandBuffer->fragmentStorageTextureViewBindings[firstSlot + i] != textureContainer->activeTexture->fullView) {
+        if (vulkanCommandBuffer->readOnlyFragmentStorageTextureViewBindings[firstSlot + i] != textureContainer->activeTexture->fullView) {
             VULKAN_INTERNAL_TrackTexture(
                 vulkanCommandBuffer,
                 textureContainer->activeTexture);
 
-            vulkanCommandBuffer->fragmentStorageTextureViewBindings[firstSlot + i] = textureContainer->activeTexture->fullView;
+            vulkanCommandBuffer->readOnlyFragmentStorageTextureViewBindings[firstSlot + i] = textureContainer->activeTexture->fullView;
             vulkanCommandBuffer->needNewFragmentResourceDescriptorSet = true;
         }
     }
@@ -7747,12 +7923,12 @@ static void VULKAN_BindFragmentStorageBuffers(
     for (i = 0; i < numBindings; i += 1) {
         bufferContainer = (VulkanBufferContainer *)storageBuffers[i];
 
-        if (vulkanCommandBuffer->fragmentStorageBufferBindings[firstSlot + i] != bufferContainer->activeBuffer->buffer) {
+        if (vulkanCommandBuffer->readOnlyFragmentStorageBufferBindings[firstSlot + i] != bufferContainer->activeBuffer->buffer) {
             VULKAN_INTERNAL_TrackBuffer(
                 vulkanCommandBuffer,
                 bufferContainer->activeBuffer);
 
-            vulkanCommandBuffer->fragmentStorageBufferBindings[firstSlot + i] = bufferContainer->activeBuffer->buffer;
+            vulkanCommandBuffer->readOnlyFragmentStorageBufferBindings[firstSlot + i] = bufferContainer->activeBuffer->buffer;
             vulkanCommandBuffer->needNewFragmentResourceDescriptorSet = true;
         }
     }
@@ -7887,14 +8063,25 @@ static void VULKAN_INTERNAL_PushUniformData(
 
 static void VULKAN_BeginRenderPass(
     SDL_GPUCommandBuffer *commandBuffer,
-    const SDL_GPUColorTargetInfo *colorTargetInfos,
-    Uint32 numColorTargets,
-    const SDL_GPUDepthStencilTargetInfo *depthStencilTargetInfo)
+    const SDL_GPURenderPassInfo *renderPassInfo)
 {
     VulkanCommandBuffer *vulkanCommandBuffer = (VulkanCommandBuffer *)commandBuffer;
     VulkanRenderer *renderer = vulkanCommandBuffer->renderer;
     VkRenderPass renderPass;
     VulkanFramebuffer *framebuffer;
+
+    const SDL_GPUColorTargetInfo *colorTargetInfos = renderPassInfo->color_target_infos;
+    Uint32 numColorTargets = renderPassInfo->num_color_targets;
+    const SDL_GPUDepthStencilTargetInfo2 *depthStencilTargetInfo = renderPassInfo->depth_stencil_target_info;
+    const SDL_GPUStorageTextureReadWriteBinding *readWriteVertexStorageTextureBindings = renderPassInfo->readwrite_vertex_storage_texture_bindings;
+    Uint32 numReadWriteVertexStorageTextureBindings = renderPassInfo->num_readwrite_vertex_storage_texture_bindings;
+    const SDL_GPUStorageBufferReadWriteBinding *readWriteVertexStorageBufferBindings = renderPassInfo->readwrite_vertex_storage_buffer_bindings;
+    Uint32 numReadWriteVertexStorageBufferBindings = renderPassInfo->num_readwrite_vertex_storage_buffer_bindings;
+    const SDL_GPUStorageTextureReadWriteBinding *readWriteFragmentStorageTextureBindings = renderPassInfo->readwrite_fragment_storage_texture_bindings;
+    Uint32 numReadWriteFragmentStorageTextureBindings = renderPassInfo->num_readwrite_fragment_storage_texture_bindings;
+    const SDL_GPUStorageBufferReadWriteBinding *readWriteFragmentStorageBufferBindings = renderPassInfo->readwrite_fragment_storage_buffer_bindings;
+    Uint32 numReadWriteFragmentStorageBufferBindings = renderPassInfo->num_readwrite_fragment_storage_buffer_bindings;
+    SDL_GPUBuffer *occlusionBuffer = renderPassInfo->occlusion_buffer;
 
     Uint32 w, h;
     VkClearValue *clearValues;
@@ -7910,8 +8097,8 @@ static void VULKAN_BeginRenderPass(
     for (i = 0; i < numColorTargets; i += 1) {
         VulkanTextureContainer *textureContainer = (VulkanTextureContainer *)colorTargetInfos[i].texture;
 
-        w = textureContainer->header.info.width >> colorTargetInfos[i].mip_level;
-        h = textureContainer->header.info.height >> colorTargetInfos[i].mip_level;
+        w = SDL_max(1u, textureContainer->header.info.width >> colorTargetInfos[i].mip_level);
+        h = SDL_max(1u, textureContainer->header.info.height >> colorTargetInfos[i].mip_level);
 
         // The framebuffer cannot be larger than the smallest attachment.
 
@@ -7927,8 +8114,8 @@ static void VULKAN_BeginRenderPass(
     if (depthStencilTargetInfo != NULL) {
         VulkanTextureContainer *textureContainer = (VulkanTextureContainer *)depthStencilTargetInfo->texture;
 
-        w = textureContainer->header.info.width >> depthStencilTargetInfo->mip_level;
-        h = textureContainer->header.info.height >> depthStencilTargetInfo->mip_level;
+        w = SDL_max(1u, textureContainer->header.info.width >> depthStencilTargetInfo->mip_level);
+        h = SDL_max(1u, textureContainer->header.info.height >> depthStencilTargetInfo->mip_level);
 
         // The framebuffer cannot be larger than the smallest attachment.
 
@@ -7955,6 +8142,7 @@ static void VULKAN_BeginRenderPass(
         vulkanCommandBuffer->colorAttachmentSubresources[vulkanCommandBuffer->colorAttachmentSubresourceCount] = subresource;
         vulkanCommandBuffer->colorAttachmentSubresourceCount += 1;
         VULKAN_INTERNAL_TrackTexture(vulkanCommandBuffer, subresource->parent);
+        VULKAN_INTERNAL_TrackTextureMemory(vulkanCommandBuffer, subresource->parent);
         totalColorAttachmentCount += 1;
         clearCount += 1;
 
@@ -7972,6 +8160,7 @@ static void VULKAN_BeginRenderPass(
             vulkanCommandBuffer->resolveAttachmentSubresources[vulkanCommandBuffer->resolveAttachmentSubresourceCount] = resolveSubresource;
             vulkanCommandBuffer->resolveAttachmentSubresourceCount += 1;
             VULKAN_INTERNAL_TrackTexture(vulkanCommandBuffer, resolveSubresource->parent);
+            VULKAN_INTERNAL_TrackTextureMemory(vulkanCommandBuffer, resolveSubresource->parent);
             totalColorAttachmentCount += 1;
             clearCount += 1;
         }
@@ -7990,6 +8179,7 @@ static void VULKAN_BeginRenderPass(
 
         vulkanCommandBuffer->depthStencilAttachmentSubresource = subresource;
         VULKAN_INTERNAL_TrackTexture(vulkanCommandBuffer, subresource->parent);
+        VULKAN_INTERNAL_TrackTextureMemory(vulkanCommandBuffer, subresource->parent);
         clearCount += 1;
     }
 
@@ -8045,6 +8235,120 @@ static void VULKAN_BeginRenderPass(
             depthStencilTargetInfo->clear_stencil;
     }
 
+    // Barriers on read-write storage resources.
+
+    for (i = 0; i < numReadWriteVertexStorageTextureBindings; i += 1) {
+        VulkanTextureContainer *textureContainer = (VulkanTextureContainer *)readWriteVertexStorageTextureBindings[i].texture;
+        VulkanTextureSubresource *subresource = VULKAN_INTERNAL_PrepareTextureSubresourceForWrite(
+            renderer,
+            vulkanCommandBuffer,
+            textureContainer,
+            readWriteVertexStorageTextureBindings[i].layer,
+            readWriteVertexStorageTextureBindings[i].mip_level,
+            readWriteVertexStorageTextureBindings[i].cycle,
+            VULKAN_TEXTURE_USAGE_MODE_GRAPHICS_STORAGE_READ_WRITE);
+
+        vulkanCommandBuffer->readWriteVertexStorageTextureSubresources[i] = subresource;
+        vulkanCommandBuffer->readWriteVertexStorageTextureViewBindings[i] = subresource->computeWriteView;
+
+        VULKAN_INTERNAL_TrackTexture(
+            vulkanCommandBuffer,
+            subresource->parent);
+        VULKAN_INTERNAL_TrackTextureMemory(
+            vulkanCommandBuffer,
+            subresource->parent);
+    }
+    vulkanCommandBuffer->readWriteVertexStorageTextureSubresourceCount = numReadWriteVertexStorageTextureBindings;
+
+    for (i = 0; i < numReadWriteVertexStorageBufferBindings; i += 1) {
+        VulkanBufferContainer *bufferContainer = (VulkanBufferContainer *)readWriteVertexStorageBufferBindings[i].buffer;
+        VulkanBuffer *buffer = VULKAN_INTERNAL_PrepareBufferForWrite(
+            renderer,
+            vulkanCommandBuffer,
+            bufferContainer,
+            readWriteVertexStorageBufferBindings[i].cycle,
+            VULKAN_BUFFER_USAGE_MODE_GRAPHICS_STORAGE_READ_WRITE);
+
+        vulkanCommandBuffer->readWriteVertexStorageBuffers[i] = buffer;
+        vulkanCommandBuffer->readWriteVertexStorageBufferBindings[i] = buffer->buffer;
+
+        VULKAN_INTERNAL_TrackBuffer(
+            vulkanCommandBuffer,
+            buffer);
+        VULKAN_INTERNAL_TrackBufferMemory(
+            vulkanCommandBuffer,
+            buffer);
+    }
+    vulkanCommandBuffer->readWriteVertexStorageBufferCount = numReadWriteVertexStorageBufferBindings;
+
+    for (i = 0; i < numReadWriteFragmentStorageTextureBindings; i += 1) {
+        VulkanTextureContainer *textureContainer = (VulkanTextureContainer *)readWriteFragmentStorageTextureBindings[i].texture;
+        VulkanTextureSubresource *subresource = VULKAN_INTERNAL_PrepareTextureSubresourceForWrite(
+            renderer,
+            vulkanCommandBuffer,
+            textureContainer,
+            readWriteFragmentStorageTextureBindings[i].layer,
+            readWriteFragmentStorageTextureBindings[i].mip_level,
+            readWriteFragmentStorageTextureBindings[i].cycle,
+            VULKAN_TEXTURE_USAGE_MODE_GRAPHICS_STORAGE_READ_WRITE);
+
+        vulkanCommandBuffer->readWriteFragmentStorageTextureSubresources[i] = subresource;
+        vulkanCommandBuffer->readWriteFragmentStorageTextureViewBindings[i] = subresource->computeWriteView;
+
+        VULKAN_INTERNAL_TrackTexture(
+            vulkanCommandBuffer,
+            subresource->parent);
+        VULKAN_INTERNAL_TrackTextureMemory(
+            vulkanCommandBuffer,
+            subresource->parent);
+    }
+    vulkanCommandBuffer->readWriteFragmentStorageTextureSubresourceCount = numReadWriteFragmentStorageTextureBindings;
+
+    for (i = 0; i < numReadWriteFragmentStorageBufferBindings; i += 1) {
+        VulkanBufferContainer *bufferContainer = (VulkanBufferContainer *)readWriteFragmentStorageBufferBindings[i].buffer;
+        VulkanBuffer *buffer = VULKAN_INTERNAL_PrepareBufferForWrite(
+            renderer,
+            vulkanCommandBuffer,
+            bufferContainer,
+            readWriteFragmentStorageBufferBindings[i].cycle,
+            VULKAN_BUFFER_USAGE_MODE_GRAPHICS_STORAGE_READ_WRITE);
+
+        vulkanCommandBuffer->readWriteFragmentStorageBuffers[i] = buffer;
+        vulkanCommandBuffer->readWriteFragmentStorageBufferBindings[i] = buffer->buffer;
+
+        VULKAN_INTERNAL_TrackBuffer(
+            vulkanCommandBuffer,
+            buffer);
+        VULKAN_INTERNAL_TrackBufferMemory(
+            vulkanCommandBuffer,
+            buffer);
+    }
+    vulkanCommandBuffer->readWriteFragmentStorageBufferCount = numReadWriteFragmentStorageBufferBindings;
+
+    if (vulkanCommandBuffer->occlusionQueryPool) {
+        vulkanCommandBuffer->occlusionBuffer = occlusionBuffer;
+        renderer->vkCmdResetQueryPool(
+            vulkanCommandBuffer->commandBuffer,
+            vulkanCommandBuffer->occlusionQueryPool,
+            0,
+            MAX_OCCLUSION_QUERIES_PER_PASS);
+    }
+
+    if (renderPassInfo->timestamp_info != NULL) {
+        if (vulkanCommandBuffer->timestampQueryPool) {
+            vulkanCommandBuffer->timestampBuffer = renderPassInfo->timestamp_info->timestamp_buffer;
+            vulkanCommandBuffer->passStartTimestampOffset = renderPassInfo->timestamp_info->pass_start_timestamp_offset;
+            vulkanCommandBuffer->passEndTimestampOffset = renderPassInfo->timestamp_info->pass_end_timestamp_offset;
+
+            // We have to reset the query pool before any usage and before the render pass.
+            renderer->vkCmdResetQueryPool(
+                vulkanCommandBuffer->commandBuffer,
+                vulkanCommandBuffer->timestampQueryPool,
+                0,
+                32); // just reset the whole thing as if it were maxed out
+        }
+    }
+
     VkRenderPassBeginInfo renderPassBeginInfo;
     renderPassBeginInfo.sType = VK_STRUCTURE_TYPE_RENDER_PASS_BEGIN_INFO;
     renderPassBeginInfo.pNext = NULL;
@@ -8098,6 +8402,16 @@ static void VULKAN_BeginRenderPass(
     VULKAN_INTERNAL_SetCurrentStencilReference(
         vulkanCommandBuffer,
         0);
+
+    if (vulkanCommandBuffer->timestampBuffer != NULL) {
+        // Timestamp begin
+        // This is written when all previous commands have been reached
+        renderer->vkCmdWriteTimestamp(
+            vulkanCommandBuffer->commandBuffer,
+            VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT,
+            vulkanCommandBuffer->timestampQueryPool,
+            0);
+    }
 }
 
 static void VULKAN_BindGraphicsPipeline(
@@ -8118,14 +8432,14 @@ static void VULKAN_BindGraphicsPipeline(
     VULKAN_INTERNAL_TrackGraphicsPipeline(vulkanCommandBuffer, pipeline);
 
     // Acquire uniform buffers if necessary
-    for (Uint32 i = 0; i < pipeline->resourceLayout->vertexUniformBufferCount; i += 1) {
+    for (Uint32 i = 0; i < pipeline->resourceLayout->numVertexUniformBuffers; i += 1) {
         if (vulkanCommandBuffer->vertexUniformBuffers[i] == NULL) {
             vulkanCommandBuffer->vertexUniformBuffers[i] = VULKAN_INTERNAL_AcquireUniformBufferFromPool(
                 vulkanCommandBuffer);
         }
     }
 
-    for (Uint32 i = 0; i < pipeline->resourceLayout->fragmentUniformBufferCount; i += 1) {
+    for (Uint32 i = 0; i < pipeline->resourceLayout->numFragmentUniformBuffers; i += 1) {
         if (vulkanCommandBuffer->fragmentUniformBuffers[i] == NULL) {
             vulkanCommandBuffer->fragmentUniformBuffers[i] = VULKAN_INTERNAL_AcquireUniformBufferFromPool(
                 vulkanCommandBuffer);
@@ -8214,6 +8528,46 @@ static void VULKAN_PushFragmentUniformData(
         length);
 }
 
+static void VULKAN_BeginOcclusionQuery(
+    SDL_GPUCommandBuffer *commandBuffer,
+    SDL_GPUOcclusionQueryType type,
+    Uint32 offset)
+{
+    VulkanCommandBuffer *vulkanCommandBuffer = (VulkanCommandBuffer *)commandBuffer;
+    VulkanRenderer *renderer = vulkanCommandBuffer->renderer;
+
+    if (vulkanCommandBuffer->occlusionBuffer != NULL) {
+        if (vulkanCommandBuffer->occlusionQueryCount >= SDL_arraysize(vulkanCommandBuffer->occlusionQueryOffsets)) {
+            // FIXME: Need to make this dynamic
+            SDL_assert_release(!"Too many occlusion queries in this render pass");
+            return;
+        }
+        vulkanCommandBuffer->occlusionQueryOffsets[vulkanCommandBuffer->occlusionQueryCount] = offset;
+        vulkanCommandBuffer->occlusionQueryCount += 1;
+
+        renderer->vkCmdBeginQuery(
+            vulkanCommandBuffer->commandBuffer,
+            vulkanCommandBuffer->occlusionQueryPool,
+            offset / 8,
+            type == SDL_GPU_OCCLUSION_QUERY_PRECISE ? VK_QUERY_CONTROL_PRECISE_BIT : 0);
+    }
+}
+
+static void VULKAN_EndOcclusionQuery(
+    SDL_GPUCommandBuffer *commandBuffer,
+    Uint32 offset)
+{
+    VulkanCommandBuffer *vulkanCommandBuffer = (VulkanCommandBuffer *)commandBuffer;
+    VulkanRenderer *renderer = vulkanCommandBuffer->renderer;
+
+    if (vulkanCommandBuffer->occlusionBuffer != NULL) {
+        renderer->vkCmdEndQuery(
+            vulkanCommandBuffer->commandBuffer,
+            vulkanCommandBuffer->occlusionQueryPool,
+            offset / 8);
+    }
+}
+
 static void VULKAN_EndRenderPass(
     SDL_GPUCommandBuffer *commandBuffer)
 {
@@ -8221,8 +8575,104 @@ static void VULKAN_EndRenderPass(
     VulkanRenderer *renderer = vulkanCommandBuffer->renderer;
     Uint32 i;
 
+    if (vulkanCommandBuffer->timestampBuffer != NULL) {
+        // This is written when all previous commands have been reached
+        renderer->vkCmdWriteTimestamp(
+            vulkanCommandBuffer->commandBuffer,
+            VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT,
+            vulkanCommandBuffer->timestampQueryPool,
+            1);
+    }
+
     renderer->vkCmdEndRenderPass(
         vulkanCommandBuffer->commandBuffer);
+
+    // Copy occlusion query results
+
+    if (vulkanCommandBuffer->occlusionBuffer != NULL) {
+        VulkanBuffer *occlusionBuffer = VULKAN_INTERNAL_PrepareBufferForWrite(
+            renderer,
+            vulkanCommandBuffer,
+            (VulkanBufferContainer*)vulkanCommandBuffer->occlusionBuffer,
+            false,
+            VULKAN_BUFFER_USAGE_MODE_COPY_DESTINATION);
+
+        for (i = 0; i < vulkanCommandBuffer->occlusionQueryCount; i += 1) {
+            renderer->vkCmdCopyQueryPoolResults(
+                vulkanCommandBuffer->commandBuffer,
+                vulkanCommandBuffer->occlusionQueryPool,
+                vulkanCommandBuffer->occlusionQueryOffsets[i] / 8,
+                1,
+                occlusionBuffer->buffer,
+                vulkanCommandBuffer->occlusionQueryOffsets[i],
+                8,
+                VK_QUERY_RESULT_64_BIT | VK_QUERY_RESULT_WAIT_BIT);
+        }
+
+        VULKAN_INTERNAL_BufferTransitionToDefaultUsage(
+            renderer,
+            vulkanCommandBuffer,
+            VULKAN_BUFFER_USAGE_MODE_COPY_DESTINATION,
+            occlusionBuffer);
+
+        VULKAN_INTERNAL_TrackBuffer(
+            vulkanCommandBuffer,
+            occlusionBuffer);
+        VULKAN_INTERNAL_TrackBufferMemory(
+            vulkanCommandBuffer,
+            occlusionBuffer);
+
+        vulkanCommandBuffer->occlusionBuffer = NULL;
+        vulkanCommandBuffer->occlusionQueryCount = 0;
+    }
+
+    // Copy timestamp results
+
+    if (vulkanCommandBuffer->timestampBuffer != NULL) {
+        VulkanBuffer *timestampBuffer = VULKAN_INTERNAL_PrepareBufferForWrite(
+            renderer,
+            vulkanCommandBuffer,
+            (VulkanBufferContainer*)vulkanCommandBuffer->timestampBuffer,
+            false,
+            VULKAN_BUFFER_USAGE_MODE_COPY_DESTINATION);
+
+        renderer->vkCmdCopyQueryPoolResults(
+            vulkanCommandBuffer->commandBuffer,
+            vulkanCommandBuffer->timestampQueryPool,
+            0,
+            1,
+            timestampBuffer->buffer,
+            vulkanCommandBuffer->passStartTimestampOffset,
+            8,
+            VK_QUERY_RESULT_64_BIT | VK_QUERY_RESULT_WAIT_BIT);
+
+        renderer->vkCmdCopyQueryPoolResults(
+            vulkanCommandBuffer->commandBuffer,
+            vulkanCommandBuffer->timestampQueryPool,
+            1, // FIXME: this needs to be the multiview value, see https://docs.vulkan.org/refpages/latest/refpages/source/vkCmdWriteTimestamp.html#_description
+            1,
+            timestampBuffer->buffer,
+            vulkanCommandBuffer->passEndTimestampOffset,
+            8,
+            VK_QUERY_RESULT_64_BIT | VK_QUERY_RESULT_WAIT_BIT);
+
+        VULKAN_INTERNAL_BufferTransitionToDefaultUsage(
+            renderer,
+            vulkanCommandBuffer,
+            VULKAN_BUFFER_USAGE_MODE_COPY_DESTINATION,
+            timestampBuffer);
+
+        VULKAN_INTERNAL_TrackBuffer(
+            vulkanCommandBuffer,
+            timestampBuffer);
+        VULKAN_INTERNAL_TrackBufferMemory(
+            vulkanCommandBuffer,
+            timestampBuffer);
+
+        vulkanCommandBuffer->timestampBuffer = NULL;
+    }
+
+    // Memory barriers
 
     for (i = 0; i < vulkanCommandBuffer->colorAttachmentSubresourceCount; i += 1) {
         VULKAN_INTERNAL_TextureSubresourceTransitionToDefaultUsage(
@@ -8251,6 +8701,44 @@ static void VULKAN_EndRenderPass(
         vulkanCommandBuffer->depthStencilAttachmentSubresource = NULL;
     }
 
+    for (i = 0; i < vulkanCommandBuffer->readWriteVertexStorageTextureSubresourceCount; i += 1) {
+        VULKAN_INTERNAL_TextureSubresourceTransitionToDefaultUsage(
+            vulkanCommandBuffer->renderer,
+            vulkanCommandBuffer,
+            VULKAN_TEXTURE_USAGE_MODE_GRAPHICS_STORAGE_READ_WRITE,
+            vulkanCommandBuffer->readWriteVertexStorageTextureSubresources[i]);
+    }
+    vulkanCommandBuffer->readWriteVertexStorageTextureSubresourceCount = 0;
+
+    for (i = 0; i < vulkanCommandBuffer->readWriteVertexStorageBufferCount; i += 1) {
+        VULKAN_INTERNAL_BufferTransitionToDefaultUsage(
+            vulkanCommandBuffer->renderer,
+            vulkanCommandBuffer,
+            VULKAN_BUFFER_USAGE_MODE_GRAPHICS_STORAGE_READ_WRITE,
+            vulkanCommandBuffer->readWriteVertexStorageBuffers[i]);
+    }
+    vulkanCommandBuffer->readWriteVertexStorageBufferCount = 0;
+
+    for (i = 0; i < vulkanCommandBuffer->readWriteFragmentStorageTextureSubresourceCount; i += 1) {
+        VULKAN_INTERNAL_TextureSubresourceTransitionToDefaultUsage(
+            vulkanCommandBuffer->renderer,
+            vulkanCommandBuffer,
+            VULKAN_TEXTURE_USAGE_MODE_GRAPHICS_STORAGE_READ_WRITE,
+            vulkanCommandBuffer->readWriteFragmentStorageTextureSubresources[i]);
+    }
+    vulkanCommandBuffer->readWriteFragmentStorageTextureSubresourceCount = 0;
+
+    for (i = 0; i < vulkanCommandBuffer->readWriteFragmentStorageBufferCount; i += 1) {
+        VULKAN_INTERNAL_BufferTransitionToDefaultUsage(
+            vulkanCommandBuffer->renderer,
+            vulkanCommandBuffer,
+            VULKAN_BUFFER_USAGE_MODE_GRAPHICS_STORAGE_READ_WRITE,
+            vulkanCommandBuffer->readWriteFragmentStorageBuffers[i]);
+    }
+    vulkanCommandBuffer->readWriteFragmentStorageBufferCount = 0;
+
+    // Reset bind state
+
     vulkanCommandBuffer->currentGraphicsPipeline = NULL;
 
     vulkanCommandBuffer->vertexResourceDescriptorSet = VK_NULL_HANDLE;
@@ -8258,7 +8746,6 @@ static void VULKAN_EndRenderPass(
     vulkanCommandBuffer->fragmentResourceDescriptorSet = VK_NULL_HANDLE;
     vulkanCommandBuffer->fragmentUniformDescriptorSet = VK_NULL_HANDLE;
 
-    // Reset bind state
     SDL_zeroa(vulkanCommandBuffer->colorAttachmentSubresources);
     SDL_zeroa(vulkanCommandBuffer->resolveAttachmentSubresources);
     vulkanCommandBuffer->depthStencilAttachmentSubresource = NULL;
@@ -8269,27 +8756,37 @@ static void VULKAN_EndRenderPass(
 
     SDL_zeroa(vulkanCommandBuffer->vertexSamplerBindings);
     SDL_zeroa(vulkanCommandBuffer->vertexSamplerTextureViewBindings);
-    SDL_zeroa(vulkanCommandBuffer->vertexStorageTextureViewBindings);
-    SDL_zeroa(vulkanCommandBuffer->vertexStorageBufferBindings);
+    SDL_zeroa(vulkanCommandBuffer->readOnlyVertexStorageTextureViewBindings);
+    SDL_zeroa(vulkanCommandBuffer->readOnlyVertexStorageBufferBindings);
+    SDL_zeroa(vulkanCommandBuffer->readWriteVertexStorageTextureViewBindings);
+    SDL_zeroa(vulkanCommandBuffer->readWriteVertexStorageBufferBindings);
+    SDL_zeroa(vulkanCommandBuffer->readWriteVertexStorageTextureSubresources);
+    SDL_zeroa(vulkanCommandBuffer->readWriteVertexStorageBuffers);
 
     SDL_zeroa(vulkanCommandBuffer->fragmentSamplerBindings);
     SDL_zeroa(vulkanCommandBuffer->fragmentSamplerTextureViewBindings);
-    SDL_zeroa(vulkanCommandBuffer->fragmentStorageTextureViewBindings);
-    SDL_zeroa(vulkanCommandBuffer->fragmentStorageBufferBindings);
+    SDL_zeroa(vulkanCommandBuffer->readOnlyFragmentStorageTextureViewBindings);
+    SDL_zeroa(vulkanCommandBuffer->readOnlyFragmentStorageBufferBindings);
+    SDL_zeroa(vulkanCommandBuffer->readWriteFragmentStorageTextureViewBindings);
+    SDL_zeroa(vulkanCommandBuffer->readWriteFragmentStorageBufferBindings);
+    SDL_zeroa(vulkanCommandBuffer->readWriteFragmentStorageTextureSubresources);
+    SDL_zeroa(vulkanCommandBuffer->readWriteFragmentStorageBuffers);
 }
 
 static void VULKAN_BeginComputePass(
     SDL_GPUCommandBuffer *commandBuffer,
-    const SDL_GPUStorageTextureReadWriteBinding *storageTextureBindings,
-    Uint32 numStorageTextureBindings,
-    const SDL_GPUStorageBufferReadWriteBinding *storageBufferBindings,
-    Uint32 numStorageBufferBindings)
+    const SDL_GPUComputePassInfo *computePassInfo)
 {
     VulkanCommandBuffer *vulkanCommandBuffer = (VulkanCommandBuffer *)commandBuffer;
     VulkanRenderer *renderer = vulkanCommandBuffer->renderer;
     VulkanBufferContainer *bufferContainer;
     VulkanBuffer *buffer;
     Uint32 i;
+
+    const SDL_GPUStorageTextureReadWriteBinding *storageTextureBindings = computePassInfo->readwrite_storage_texture_bindings;
+    Uint32 numStorageTextureBindings = computePassInfo->num_readwrite_storage_texture_bindings;
+    const SDL_GPUStorageBufferReadWriteBinding *storageBufferBindings = computePassInfo->readwrite_storage_buffer_bindings;
+    Uint32 numStorageBufferBindings = computePassInfo->num_readwrite_storage_buffer_bindings;
 
     vulkanCommandBuffer->readWriteComputeStorageTextureSubresourceCount = numStorageTextureBindings;
 
@@ -8310,6 +8807,9 @@ static void VULKAN_BeginComputePass(
         VULKAN_INTERNAL_TrackTexture(
             vulkanCommandBuffer,
             subresource->parent);
+        VULKAN_INTERNAL_TrackTextureMemory(
+            vulkanCommandBuffer,
+            subresource->parent);
     }
 
     for (i = 0; i < numStorageBufferBindings; i += 1) {
@@ -8327,6 +8827,31 @@ static void VULKAN_BeginComputePass(
         VULKAN_INTERNAL_TrackBuffer(
             vulkanCommandBuffer,
             buffer);
+        VULKAN_INTERNAL_TrackBufferMemory(
+            vulkanCommandBuffer,
+            buffer);
+    }
+
+    if (computePassInfo->timestamp_info != NULL) {
+        if (vulkanCommandBuffer->timestampQueryPool) {
+            vulkanCommandBuffer->timestampBuffer = computePassInfo->timestamp_info->timestamp_buffer;
+            vulkanCommandBuffer->passStartTimestampOffset = computePassInfo->timestamp_info->pass_start_timestamp_offset;
+            vulkanCommandBuffer->passEndTimestampOffset = computePassInfo->timestamp_info->pass_end_timestamp_offset;
+
+            renderer->vkCmdResetQueryPool(
+                vulkanCommandBuffer->commandBuffer,
+                vulkanCommandBuffer->timestampQueryPool,
+                0,
+                2);
+
+            // Timestamp begin
+            // This is written when all previous commands have been reached
+            renderer->vkCmdWriteTimestamp(
+                vulkanCommandBuffer->commandBuffer,
+                VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT,
+                vulkanCommandBuffer->timestampQueryPool,
+                0);
+        }
     }
 }
 
@@ -8500,11 +9025,11 @@ static void VULKAN_INTERNAL_BindComputeDescriptorSets(
         MAX_TEXTURE_SAMPLERS_PER_STAGE +
         MAX_STORAGE_TEXTURES_PER_STAGE +
         MAX_STORAGE_BUFFERS_PER_STAGE +
-        MAX_COMPUTE_WRITE_TEXTURES +
-        MAX_COMPUTE_WRITE_BUFFERS +
+        MAX_STORAGE_WRITE_TEXTURES +
+        MAX_STORAGE_WRITE_BUFFERS +
         MAX_UNIFORM_BUFFERS_PER_STAGE];
-    VkDescriptorBufferInfo bufferInfos[MAX_STORAGE_BUFFERS_PER_STAGE + MAX_COMPUTE_WRITE_BUFFERS + MAX_UNIFORM_BUFFERS_PER_STAGE];
-    VkDescriptorImageInfo imageInfos[MAX_TEXTURE_SAMPLERS_PER_STAGE + MAX_STORAGE_TEXTURES_PER_STAGE + MAX_COMPUTE_WRITE_TEXTURES];
+    VkDescriptorBufferInfo bufferInfos[MAX_STORAGE_BUFFERS_PER_STAGE + MAX_STORAGE_WRITE_BUFFERS + MAX_UNIFORM_BUFFERS_PER_STAGE];
+    VkDescriptorImageInfo imageInfos[MAX_TEXTURE_SAMPLERS_PER_STAGE + MAX_STORAGE_TEXTURES_PER_STAGE + MAX_STORAGE_WRITE_TEXTURES];
     Uint32 dynamicOffsets[MAX_UNIFORM_BUFFERS_PER_STAGE];
     Uint32 writeCount = 0;
     Uint32 bufferInfoCount = 0;
@@ -8765,7 +9290,59 @@ static void VULKAN_EndComputePass(
     SDL_GPUCommandBuffer *commandBuffer)
 {
     VulkanCommandBuffer *vulkanCommandBuffer = (VulkanCommandBuffer *)commandBuffer;
+    VulkanRenderer *renderer = vulkanCommandBuffer->renderer;
     Uint32 i;
+
+    if (vulkanCommandBuffer->timestampBuffer != NULL) {
+        // This is written when all previous commands have been reached
+        renderer->vkCmdWriteTimestamp(
+            vulkanCommandBuffer->commandBuffer,
+            VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT,
+            vulkanCommandBuffer->timestampQueryPool,
+            1);
+
+        VulkanBuffer *timestampBuffer = VULKAN_INTERNAL_PrepareBufferForWrite(
+            renderer,
+            vulkanCommandBuffer,
+            (VulkanBufferContainer*)vulkanCommandBuffer->timestampBuffer,
+            false,
+            VULKAN_BUFFER_USAGE_MODE_COPY_DESTINATION);
+
+        renderer->vkCmdCopyQueryPoolResults(
+            vulkanCommandBuffer->commandBuffer,
+            vulkanCommandBuffer->timestampQueryPool,
+            0,
+            1,
+            timestampBuffer->buffer,
+            vulkanCommandBuffer->passStartTimestampOffset,
+            8,
+            VK_QUERY_RESULT_64_BIT | VK_QUERY_RESULT_WAIT_BIT);
+
+        renderer->vkCmdCopyQueryPoolResults(
+            vulkanCommandBuffer->commandBuffer,
+            vulkanCommandBuffer->timestampQueryPool,
+            1,
+            1,
+            timestampBuffer->buffer,
+            vulkanCommandBuffer->passEndTimestampOffset,
+            8,
+            VK_QUERY_RESULT_64_BIT | VK_QUERY_RESULT_WAIT_BIT);
+
+        VULKAN_INTERNAL_BufferTransitionToDefaultUsage(
+            renderer,
+            vulkanCommandBuffer,
+            VULKAN_BUFFER_USAGE_MODE_COPY_DESTINATION,
+            timestampBuffer);
+
+        VULKAN_INTERNAL_TrackBuffer(
+            vulkanCommandBuffer,
+            timestampBuffer);
+        VULKAN_INTERNAL_TrackBufferMemory(
+            vulkanCommandBuffer,
+            timestampBuffer);
+
+        vulkanCommandBuffer->timestampBuffer = NULL;
+    }
 
     for (i = 0; i < vulkanCommandBuffer->readWriteComputeStorageTextureSubresourceCount; i += 1) {
         VULKAN_INTERNAL_TextureSubresourceTransitionToDefaultUsage(
@@ -8777,7 +9354,7 @@ static void VULKAN_EndComputePass(
     }
     vulkanCommandBuffer->readWriteComputeStorageTextureSubresourceCount = 0;
 
-    for (i = 0; i < MAX_COMPUTE_WRITE_BUFFERS; i += 1) {
+    for (i = 0; i < MAX_STORAGE_WRITE_BUFFERS; i += 1) {
         if (vulkanCommandBuffer->readWriteComputeStorageBuffers[i] != NULL) {
             VULKAN_INTERNAL_BufferTransitionToDefaultUsage(
                 vulkanCommandBuffer->renderer,
@@ -8860,10 +9437,33 @@ static void VULKAN_UnmapTransferBuffer(
 }
 
 static void VULKAN_BeginCopyPass(
-    SDL_GPUCommandBuffer *commandBuffer)
+    SDL_GPUCommandBuffer *commandBuffer,
+    const SDL_GPUCopyPassInfo *copyPassInfo)
 {
-    // no-op
-    (void)commandBuffer;
+    VulkanCommandBuffer *vulkanCommandBuffer = (VulkanCommandBuffer *)commandBuffer;
+    VulkanRenderer *renderer = vulkanCommandBuffer->renderer;
+
+    if (copyPassInfo->timestamp_info != NULL) {
+        if (vulkanCommandBuffer->timestampQueryPool) {
+            vulkanCommandBuffer->timestampBuffer = copyPassInfo->timestamp_info->timestamp_buffer;
+            vulkanCommandBuffer->passStartTimestampOffset = copyPassInfo->timestamp_info->pass_start_timestamp_offset;
+            vulkanCommandBuffer->passEndTimestampOffset = copyPassInfo->timestamp_info->pass_end_timestamp_offset;
+
+            renderer->vkCmdResetQueryPool(
+                vulkanCommandBuffer->commandBuffer,
+                vulkanCommandBuffer->timestampQueryPool,
+                0,
+                2);
+
+            // Timestamp begin
+            // This is written when all previous commands have been reached
+            renderer->vkCmdWriteTimestamp(
+                vulkanCommandBuffer->commandBuffer,
+                VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT,
+                vulkanCommandBuffer->timestampQueryPool,
+                0);
+        }
+    }
 }
 
 static void VULKAN_UploadToTexture(
@@ -8878,8 +9478,6 @@ static void VULKAN_UploadToTexture(
     VulkanTextureContainer *vulkanTextureContainer = (VulkanTextureContainer *)destination->texture;
     VulkanTextureSubresource *vulkanTextureSubresource;
     VkBufferImageCopy imageCopy;
-
-    SDL_LockRWLockForReading(renderer->defragLock);
 
     // Note that the transfer buffer does not need a barrier, as it is synced by the client
     vulkanTextureSubresource = VULKAN_INTERNAL_PrepareTextureSubresourceForWrite(
@@ -8921,9 +9519,7 @@ static void VULKAN_UploadToTexture(
 
     VULKAN_INTERNAL_TrackBuffer(vulkanCommandBuffer, transferBufferContainer->activeBuffer);
     VULKAN_INTERNAL_TrackTexture(vulkanCommandBuffer, vulkanTextureSubresource->parent);
-    VULKAN_INTERNAL_TrackTextureTransfer(vulkanCommandBuffer, vulkanTextureSubresource->parent);
-
-    SDL_UnlockRWLock(renderer->defragLock);
+    VULKAN_INTERNAL_TrackTextureMemory(vulkanCommandBuffer, vulkanTextureSubresource->parent);
 }
 
 static void VULKAN_UploadToBuffer(
@@ -8937,8 +9533,6 @@ static void VULKAN_UploadToBuffer(
     VulkanBufferContainer *transferBufferContainer = (VulkanBufferContainer *)source->transfer_buffer;
     VulkanBufferContainer *bufferContainer = (VulkanBufferContainer *)destination->buffer;
     VkBufferCopy bufferCopy;
-
-    SDL_LockRWLockForReading(renderer->defragLock);
 
     // Note that the transfer buffer does not need a barrier, as it is synced by the client
     VulkanBuffer *vulkanBuffer = VULKAN_INTERNAL_PrepareBufferForWrite(
@@ -8968,9 +9562,7 @@ static void VULKAN_UploadToBuffer(
 
     VULKAN_INTERNAL_TrackBuffer(vulkanCommandBuffer, transferBufferContainer->activeBuffer);
     VULKAN_INTERNAL_TrackBuffer(vulkanCommandBuffer, vulkanBuffer);
-    VULKAN_INTERNAL_TrackBufferTransfer(vulkanCommandBuffer, vulkanBuffer);
-
-    SDL_UnlockRWLock(renderer->defragLock);
+    VULKAN_INTERNAL_TrackBufferMemory(vulkanCommandBuffer, vulkanBuffer);
 }
 
 // Readback
@@ -8986,8 +9578,6 @@ static void VULKAN_DownloadFromTexture(
     VulkanTextureSubresource *vulkanTextureSubresource;
     VulkanBufferContainer *transferBufferContainer = (VulkanBufferContainer *)destination->transfer_buffer;
     VkBufferImageCopy imageCopy;
-
-    SDL_LockRWLockForReading(renderer->defragLock);
 
     vulkanTextureSubresource = VULKAN_INTERNAL_FetchTextureSubresource(
         textureContainer,
@@ -9032,9 +9622,7 @@ static void VULKAN_DownloadFromTexture(
 
     VULKAN_INTERNAL_TrackBuffer(vulkanCommandBuffer, transferBufferContainer->activeBuffer);
     VULKAN_INTERNAL_TrackTexture(vulkanCommandBuffer, vulkanTextureSubresource->parent);
-    VULKAN_INTERNAL_TrackTextureTransfer(vulkanCommandBuffer, vulkanTextureSubresource->parent);
-
-    SDL_UnlockRWLock(renderer->defragLock);
+    VULKAN_INTERNAL_TrackTextureMemory(vulkanCommandBuffer, vulkanTextureSubresource->parent);
 }
 
 static void VULKAN_DownloadFromBuffer(
@@ -9047,8 +9635,6 @@ static void VULKAN_DownloadFromBuffer(
     VulkanBufferContainer *bufferContainer = (VulkanBufferContainer *)source->buffer;
     VulkanBufferContainer *transferBufferContainer = (VulkanBufferContainer *)destination->transfer_buffer;
     VkBufferCopy bufferCopy;
-
-    SDL_LockRWLockForReading(renderer->defragLock);
 
     // Note that transfer buffer does not need a barrier, as it is synced by the client
     VULKAN_INTERNAL_BufferTransitionFromDefaultUsage(
@@ -9076,9 +9662,7 @@ static void VULKAN_DownloadFromBuffer(
 
     VULKAN_INTERNAL_TrackBuffer(vulkanCommandBuffer, transferBufferContainer->activeBuffer);
     VULKAN_INTERNAL_TrackBuffer(vulkanCommandBuffer, bufferContainer->activeBuffer);
-    VULKAN_INTERNAL_TrackBufferTransfer(vulkanCommandBuffer, bufferContainer->activeBuffer);
-
-    SDL_UnlockRWLock(renderer->defragLock);
+    VULKAN_INTERNAL_TrackBufferMemory(vulkanCommandBuffer, bufferContainer->activeBuffer);
 }
 
 static void VULKAN_CopyTextureToTexture(
@@ -9095,8 +9679,6 @@ static void VULKAN_CopyTextureToTexture(
     VulkanTextureSubresource *srcSubresource;
     VulkanTextureSubresource *dstSubresource;
     VkImageCopy imageCopy;
-
-    SDL_LockRWLockForReading(renderer->defragLock);
 
     srcSubresource = VULKAN_INTERNAL_FetchTextureSubresource(
         (VulkanTextureContainer *)source->texture,
@@ -9159,10 +9741,72 @@ static void VULKAN_CopyTextureToTexture(
 
     VULKAN_INTERNAL_TrackTexture(vulkanCommandBuffer, srcSubresource->parent);
     VULKAN_INTERNAL_TrackTexture(vulkanCommandBuffer, dstSubresource->parent);
-    VULKAN_INTERNAL_TrackTextureTransfer(vulkanCommandBuffer, srcSubresource->parent);
-    VULKAN_INTERNAL_TrackTextureTransfer(vulkanCommandBuffer, dstSubresource->parent);
+    VULKAN_INTERNAL_TrackTextureMemory(vulkanCommandBuffer, srcSubresource->parent);
+    VULKAN_INTERNAL_TrackTextureMemory(vulkanCommandBuffer, dstSubresource->parent);
+}
 
-    SDL_UnlockRWLock(renderer->defragLock);
+static void VULKAN_CopyTextureToBuffer(
+    SDL_GPUCommandBuffer *commandBuffer,
+    const SDL_GPUTextureRegion *source,
+    const SDL_GPUTextureCopyInfo *destination,
+    bool cycle)
+{
+    VulkanCommandBuffer *vulkanCommandBuffer = (VulkanCommandBuffer *)commandBuffer;
+    VulkanRenderer *renderer = vulkanCommandBuffer->renderer;
+    VulkanTextureSubresource *srcSubresource;
+    VulkanBufferContainer *dstContainer = (VulkanBufferContainer *)destination->buffer;
+    VkBufferImageCopy copyDetails;
+
+    srcSubresource = VULKAN_INTERNAL_FetchTextureSubresource(
+        (VulkanTextureContainer *)source->texture,
+        source->layer,
+        source->mip_level);
+
+    VulkanBuffer *dstBuffer = VULKAN_INTERNAL_PrepareBufferForWrite(
+        renderer,
+        vulkanCommandBuffer,
+        dstContainer,
+        cycle,
+        VULKAN_BUFFER_USAGE_MODE_COPY_DESTINATION);
+
+    VULKAN_INTERNAL_TextureTransitionFromDefaultUsage(
+        renderer,
+        vulkanCommandBuffer,
+        VULKAN_TEXTURE_USAGE_MODE_COPY_SOURCE,
+        srcSubresource->parent);
+
+    copyDetails.imageOffset.x = source->x;
+    copyDetails.imageOffset.y = source->y;
+    copyDetails.imageOffset.z = source->z;
+    copyDetails.imageExtent.width = source->w;
+    copyDetails.imageExtent.height = source->h;
+    copyDetails.imageExtent.depth = source->d;
+    copyDetails.imageSubresource.aspectMask = srcSubresource->parent->aspectFlags;
+    copyDetails.imageSubresource.baseArrayLayer = source->layer;
+    copyDetails.imageSubresource.layerCount = 1;
+    copyDetails.imageSubresource.mipLevel = source->mip_level;
+    copyDetails.bufferOffset = destination->offset;
+    copyDetails.bufferRowLength = destination->pixels_per_row;
+    copyDetails.bufferImageHeight = destination->rows_per_layer;
+
+    renderer->vkCmdCopyImageToBuffer(
+        vulkanCommandBuffer->commandBuffer,
+        srcSubresource->parent->image,
+        VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
+        dstBuffer->buffer,
+        1,
+        &copyDetails);
+
+    VULKAN_INTERNAL_TextureSubresourceTransitionToDefaultUsage(
+        renderer,
+        vulkanCommandBuffer,
+        VULKAN_TEXTURE_USAGE_MODE_COPY_SOURCE,
+        srcSubresource);
+
+    VULKAN_INTERNAL_TrackTexture(vulkanCommandBuffer, srcSubresource->parent);
+    VULKAN_INTERNAL_TrackBuffer(vulkanCommandBuffer, dstBuffer);
+    VULKAN_INTERNAL_TrackTextureMemory(vulkanCommandBuffer, srcSubresource->parent);
+    VULKAN_INTERNAL_TrackBufferMemory(vulkanCommandBuffer, dstBuffer);
 }
 
 static void VULKAN_CopyBufferToBuffer(
@@ -9177,8 +9821,6 @@ static void VULKAN_CopyBufferToBuffer(
     VulkanBufferContainer *srcContainer = (VulkanBufferContainer *)source->buffer;
     VulkanBufferContainer *dstContainer = (VulkanBufferContainer *)destination->buffer;
     VkBufferCopy bufferCopy;
-
-    SDL_LockRWLockForReading(renderer->defragLock);
 
     VulkanBuffer *dstBuffer = VULKAN_INTERNAL_PrepareBufferForWrite(
         renderer,
@@ -9218,10 +9860,76 @@ static void VULKAN_CopyBufferToBuffer(
 
     VULKAN_INTERNAL_TrackBuffer(vulkanCommandBuffer, srcContainer->activeBuffer);
     VULKAN_INTERNAL_TrackBuffer(vulkanCommandBuffer, dstBuffer);
-    VULKAN_INTERNAL_TrackBufferTransfer(vulkanCommandBuffer, srcContainer->activeBuffer);
-    VULKAN_INTERNAL_TrackBufferTransfer(vulkanCommandBuffer, dstBuffer);
+    VULKAN_INTERNAL_TrackBufferMemory(vulkanCommandBuffer, srcContainer->activeBuffer);
+    VULKAN_INTERNAL_TrackBufferMemory(vulkanCommandBuffer, dstBuffer);
+}
 
-    SDL_UnlockRWLock(renderer->defragLock);
+static void VULKAN_CopyBufferToTexture(
+    SDL_GPUCommandBuffer *commandBuffer,
+    const SDL_GPUTextureCopyInfo *source,
+    const SDL_GPUTextureRegion *destination,
+    bool cycle)
+{
+    VulkanCommandBuffer *vulkanCommandBuffer = (VulkanCommandBuffer *)commandBuffer;
+    VulkanRenderer *renderer = vulkanCommandBuffer->renderer;
+    VulkanTextureSubresource *dstSubresource;
+    VkBufferImageCopy copyDetails;
+
+    VulkanBuffer *srcBuffer = ((VulkanBufferContainer *)source->buffer)->activeBuffer;
+
+    VULKAN_INTERNAL_BufferTransitionFromDefaultUsage(
+        renderer,
+        vulkanCommandBuffer,
+        VULKAN_BUFFER_USAGE_MODE_COPY_SOURCE,
+        srcBuffer);
+
+    dstSubresource = VULKAN_INTERNAL_PrepareTextureSubresourceForWrite(
+        renderer,
+        vulkanCommandBuffer,
+        (VulkanTextureContainer *)destination->texture,
+        destination->layer,
+        destination->mip_level,
+        cycle,
+        VULKAN_TEXTURE_USAGE_MODE_COPY_DESTINATION);
+
+    copyDetails.imageExtent.width = destination->w;
+    copyDetails.imageExtent.height = destination->h;
+    copyDetails.imageExtent.depth = destination->d;
+    copyDetails.imageOffset.x = destination->x;
+    copyDetails.imageOffset.y = destination->y;
+    copyDetails.imageOffset.z = destination->z;
+    copyDetails.imageSubresource.aspectMask = dstSubresource->parent->aspectFlags;
+    copyDetails.imageSubresource.baseArrayLayer = destination->layer;
+    copyDetails.imageSubresource.layerCount = 1;
+    copyDetails.imageSubresource.mipLevel = destination->mip_level;
+    copyDetails.bufferOffset = source->offset;
+    copyDetails.bufferRowLength = source->pixels_per_row;
+    copyDetails.bufferImageHeight = source->rows_per_layer;
+
+    renderer->vkCmdCopyBufferToImage(
+        vulkanCommandBuffer->commandBuffer,
+        srcBuffer->buffer,
+        dstSubresource->parent->image,
+        VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
+        1,
+        &copyDetails);
+
+    VULKAN_INTERNAL_BufferTransitionToDefaultUsage(
+        renderer,
+        vulkanCommandBuffer,
+        VULKAN_BUFFER_USAGE_MODE_COPY_SOURCE,
+        srcBuffer);
+
+    VULKAN_INTERNAL_TextureTransitionToDefaultUsage(
+        renderer,
+        vulkanCommandBuffer,
+        VULKAN_TEXTURE_USAGE_MODE_COPY_DESTINATION,
+        dstSubresource->parent);
+
+    VULKAN_INTERNAL_TrackBuffer(vulkanCommandBuffer, srcBuffer);
+    VULKAN_INTERNAL_TrackTexture(vulkanCommandBuffer, dstSubresource->parent);
+    VULKAN_INTERNAL_TrackBufferMemory(vulkanCommandBuffer, srcBuffer);
+    VULKAN_INTERNAL_TrackTextureMemory(vulkanCommandBuffer, dstSubresource->parent);
 }
 
 static void VULKAN_GenerateMipmaps(
@@ -9234,8 +9942,6 @@ static void VULKAN_GenerateMipmaps(
     VulkanTextureSubresource *srcTextureSubresource;
     VulkanTextureSubresource *dstTextureSubresource;
     VkImageBlit blit;
-
-    SDL_LockRWLockForReading(renderer->defragLock);
 
     // Blit each slice sequentially. Barriers, barriers everywhere!
     for (Uint32 layerOrDepthIndex = 0; layerOrDepthIndex < container->header.info.layer_count_or_depth; layerOrDepthIndex += 1) {
@@ -9271,16 +9977,16 @@ static void VULKAN_GenerateMipmaps(
             blit.srcOffsets[0].y = 0;
             blit.srcOffsets[0].z = depth;
 
-            blit.srcOffsets[1].x = container->header.info.width >> (level - 1);
-            blit.srcOffsets[1].y = container->header.info.height >> (level - 1);
+            blit.srcOffsets[1].x = SDL_max(1u, container->header.info.width >> (level - 1));
+            blit.srcOffsets[1].y = SDL_max(1u, container->header.info.height >> (level - 1));
             blit.srcOffsets[1].z = depth + 1;
 
             blit.dstOffsets[0].x = 0;
             blit.dstOffsets[0].y = 0;
             blit.dstOffsets[0].z = depth;
 
-            blit.dstOffsets[1].x = container->header.info.width >> level;
-            blit.dstOffsets[1].y = container->header.info.height >> level;
+            blit.dstOffsets[1].x = SDL_max(1u, container->header.info.width >> level);
+            blit.dstOffsets[1].y = SDL_max(1u, container->header.info.height >> level);
             blit.dstOffsets[1].z = depth + 1;
 
             blit.srcSubresource.aspectMask = VK_IMAGE_ASPECT_COLOR_BIT;
@@ -9317,20 +10023,69 @@ static void VULKAN_GenerateMipmaps(
 
             VULKAN_INTERNAL_TrackTexture(vulkanCommandBuffer, srcTextureSubresource->parent);
             VULKAN_INTERNAL_TrackTexture(vulkanCommandBuffer, dstTextureSubresource->parent);
-            VULKAN_INTERNAL_TrackTextureTransfer(vulkanCommandBuffer, srcTextureSubresource->parent);
-            VULKAN_INTERNAL_TrackTextureTransfer(vulkanCommandBuffer, dstTextureSubresource->parent);
+            VULKAN_INTERNAL_TrackTextureMemory(vulkanCommandBuffer, srcTextureSubresource->parent);
+            VULKAN_INTERNAL_TrackTextureMemory(vulkanCommandBuffer, dstTextureSubresource->parent);
 
         }
     }
-
-    SDL_UnlockRWLock(renderer->defragLock);
 }
 
 static void VULKAN_EndCopyPass(
     SDL_GPUCommandBuffer *commandBuffer)
 {
-    // no-op
-    (void)commandBuffer;
+    VulkanCommandBuffer *vulkanCommandBuffer = (VulkanCommandBuffer *)commandBuffer;
+    VulkanRenderer *renderer = vulkanCommandBuffer->renderer;
+
+    if (vulkanCommandBuffer->timestampBuffer != NULL) {
+        // This is written when all previous commands have been reached
+        renderer->vkCmdWriteTimestamp(
+            vulkanCommandBuffer->commandBuffer,
+            VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT,
+            vulkanCommandBuffer->timestampQueryPool,
+            1);
+
+        VulkanBuffer *timestampBuffer = VULKAN_INTERNAL_PrepareBufferForWrite(
+            renderer,
+            vulkanCommandBuffer,
+            (VulkanBufferContainer*)vulkanCommandBuffer->timestampBuffer,
+            false,
+            VULKAN_BUFFER_USAGE_MODE_COPY_DESTINATION);
+
+        renderer->vkCmdCopyQueryPoolResults(
+            vulkanCommandBuffer->commandBuffer,
+            vulkanCommandBuffer->timestampQueryPool,
+            0,
+            1,
+            timestampBuffer->buffer,
+            vulkanCommandBuffer->passStartTimestampOffset,
+            8,
+            VK_QUERY_RESULT_64_BIT | VK_QUERY_RESULT_WAIT_BIT);
+
+        renderer->vkCmdCopyQueryPoolResults(
+            vulkanCommandBuffer->commandBuffer,
+            vulkanCommandBuffer->timestampQueryPool,
+            1,
+            1,
+            timestampBuffer->buffer,
+            vulkanCommandBuffer->passEndTimestampOffset,
+            8,
+            VK_QUERY_RESULT_64_BIT | VK_QUERY_RESULT_WAIT_BIT);
+
+        VULKAN_INTERNAL_BufferTransitionToDefaultUsage(
+            renderer,
+            vulkanCommandBuffer,
+            VULKAN_BUFFER_USAGE_MODE_COPY_DESTINATION,
+            timestampBuffer);
+
+        VULKAN_INTERNAL_TrackBuffer(
+            vulkanCommandBuffer,
+            timestampBuffer);
+        VULKAN_INTERNAL_TrackBufferMemory(
+            vulkanCommandBuffer,
+            timestampBuffer);
+
+        vulkanCommandBuffer->timestampBuffer = NULL;
+    }
 }
 
 static void VULKAN_Blit(
@@ -9361,9 +10116,10 @@ static void VULKAN_Blit(
         targetInfo.cycle = info->cycle;
         VULKAN_BeginRenderPass(
             commandBuffer,
-            &targetInfo,
-            1,
-            NULL);
+            &(SDL_GPURenderPassInfo){
+                .color_target_infos = &targetInfo,
+                .num_color_targets = 1
+            });
         VULKAN_EndRenderPass(commandBuffer);
     }
 
@@ -9575,6 +10331,42 @@ static bool VULKAN_INTERNAL_AllocateCommandBuffer(
 
     commandBuffer->swapchainRequested = false;
 
+    commandBuffer->occlusionQueryPool = VK_NULL_HANDLE;
+    commandBuffer->timestampQueryPool = VK_NULL_HANDLE;
+
+    VkQueryPoolCreateInfo vkQueryPoolCreateInfo;
+    vkQueryPoolCreateInfo.sType = VK_STRUCTURE_TYPE_QUERY_POOL_CREATE_INFO;
+    vkQueryPoolCreateInfo.pNext = NULL;
+    vkQueryPoolCreateInfo.flags = 0;
+    vkQueryPoolCreateInfo.pipelineStatistics = 0;
+    vkQueryPoolCreateInfo.queryCount = MAX_OCCLUSION_QUERIES_PER_PASS;
+    vkQueryPoolCreateInfo.queryType = VK_QUERY_TYPE_OCCLUSION;
+
+    VkResult result = renderer->vkCreateQueryPool(
+        renderer->logicalDevice,
+        &vkQueryPoolCreateInfo,
+        NULL,
+        &commandBuffer->occlusionQueryPool);
+
+    if (result != VK_SUCCESS) {
+        SDL_LogError(SDL_LOG_CATEGORY_GPU, "Failed to create occlusion query pool when allocating command buffer!");
+        SDL_LogError(SDL_LOG_CATEGORY_GPU, "%s %s", "vkCreateQueryPool", VkErrorMessages(result));
+    }
+
+    vkQueryPoolCreateInfo.queryType = VK_QUERY_TYPE_TIMESTAMP;
+    vkQueryPoolCreateInfo.queryCount = 32; // Max multiview count is 16 and we write beginning and end of renderpass
+
+    result = renderer->vkCreateQueryPool(
+        renderer->logicalDevice,
+        &vkQueryPoolCreateInfo,
+        NULL,
+        &commandBuffer->timestampQueryPool);
+
+    if (result != VK_SUCCESS) {
+        SDL_LogError(SDL_LOG_CATEGORY_GPU, "Failed to create timestamp query pool when allocating command buffer!");
+        SDL_LogError(SDL_LOG_CATEGORY_GPU, "%s %s", "vkCreateQueryPool", VkErrorMessages(result));
+    }
+
     // Pool it!
 
     vulkanCommandPool->inactiveCommandBuffers[vulkanCommandPool->inactiveCommandBufferCount] = commandBuffer;
@@ -9741,13 +10533,27 @@ static SDL_GPUCommandBuffer *VULKAN_AcquireCommandBuffer(
 
     SDL_zeroa(commandBuffer->vertexSamplerTextureViewBindings);
     SDL_zeroa(commandBuffer->vertexSamplerBindings);
-    SDL_zeroa(commandBuffer->vertexStorageTextureViewBindings);
-    SDL_zeroa(commandBuffer->vertexStorageBufferBindings);
+    SDL_zeroa(commandBuffer->readWriteVertexStorageTextureViewBindings);
+    SDL_zeroa(commandBuffer->readWriteVertexStorageBufferBindings);
+    SDL_zeroa(commandBuffer->readOnlyVertexStorageTextureViewBindings);
+    SDL_zeroa(commandBuffer->readOnlyVertexStorageBufferBindings);
+
+    SDL_zeroa(commandBuffer->readWriteVertexStorageTextureSubresources);
+    commandBuffer->readWriteVertexStorageTextureSubresourceCount = 0;
+    SDL_zeroa(commandBuffer->readWriteVertexStorageBuffers);
+    commandBuffer->readWriteVertexStorageBufferCount = 0;
 
     SDL_zeroa(commandBuffer->fragmentSamplerTextureViewBindings);
     SDL_zeroa(commandBuffer->fragmentSamplerBindings);
-    SDL_zeroa(commandBuffer->fragmentStorageTextureViewBindings);
-    SDL_zeroa(commandBuffer->fragmentStorageBufferBindings);
+    SDL_zeroa(commandBuffer->readWriteFragmentStorageTextureViewBindings);
+    SDL_zeroa(commandBuffer->readWriteFragmentStorageBufferBindings);
+    SDL_zeroa(commandBuffer->readOnlyFragmentStorageTextureViewBindings);
+    SDL_zeroa(commandBuffer->readOnlyFragmentStorageBufferBindings);
+
+    SDL_zeroa(commandBuffer->readWriteFragmentStorageTextureSubresources);
+    commandBuffer->readWriteFragmentStorageTextureSubresourceCount = 0;
+    SDL_zeroa(commandBuffer->readWriteFragmentStorageBuffers);
+    commandBuffer->readWriteFragmentStorageBufferCount = 0;
 
     SDL_zeroa(commandBuffer->readWriteComputeStorageTextureSubresources);
     commandBuffer->readWriteComputeStorageTextureSubresourceCount = 0;
@@ -9763,6 +10569,10 @@ static SDL_GPUCommandBuffer *VULKAN_AcquireCommandBuffer(
 
     commandBuffer->swapchainRequested = false;
     commandBuffer->isDefrag = 0;
+
+    commandBuffer->occlusionBuffer = NULL;
+    commandBuffer->occlusionQueryCount = 0;
+    commandBuffer->timestampBuffer = NULL;
 
     /* Reset the command buffer here to avoid resets being called
      * from a separate thread than where the command buffer was acquired
@@ -9988,7 +10798,8 @@ static bool VULKAN_ClaimWindow(
         }
 
         Uint32 createSwapchainResult = VULKAN_INTERNAL_CreateSwapchain(renderer, windowData);
-        if (createSwapchainResult == 1) {
+        if (createSwapchainResult == 1 ||
+            createSwapchainResult == VULKAN_INTERNAL_TRY_AGAIN) {
             SDL_SetPointerProperty(SDL_GetWindowProperties(window), WINDOW_PROPERTY_DATA, windowData);
 
             SDL_LockMutex(renderer->windowLock);
@@ -10005,9 +10816,10 @@ static bool VULKAN_ClaimWindow(
 
             SDL_AddWindowEventWatch(SDL_WINDOW_EVENT_WATCH_NORMAL, VULKAN_INTERNAL_OnWindowResize, window);
 
-            return true;
-        } else if (createSwapchainResult == VULKAN_INTERNAL_TRY_AGAIN) {
-            windowData->needsSwapchainRecreate = true;
+            if (createSwapchainResult == VULKAN_INTERNAL_TRY_AGAIN) {
+                // We successfully claimed the window, but we'll need to recreate the swap chain
+                windowData->needsSwapchainRecreate = true;
+            }
             return true;
         } else {
             // Failed to create swapchain, destroy surface and free data
@@ -10934,10 +11746,8 @@ static bool VULKAN_Submit(
             presentData->windowData->needsSwapchainRecreate = true;
             presentData->windowData->needsSurfaceRecreate = true;
         } else {
-            if (presentResult != VK_SUCCESS) {
-                VULKAN_INTERNAL_ReleaseCommandBuffer(vulkanCommandBuffer);
-                SDL_UnlockMutex(renderer->submitLock);
-            }
+            VULKAN_INTERNAL_ReleaseCommandBuffer(vulkanCommandBuffer);
+            SDL_UnlockMutex(renderer->submitLock);
 
             CHECK_VULKAN_ERROR_AND_RETURN(presentResult, vkQueuePresentKHR, false);
         }
@@ -11015,6 +11825,12 @@ static bool VULKAN_Cancel(
     return true;
 }
 
+static float VULKAN_GetTimestampFrequency(SDL_GPURenderer *driverData)
+{
+    VulkanRenderer *renderer = (VulkanRenderer *)driverData;
+    return renderer->physicalDeviceProperties.properties.limits.timestampPeriod;
+}
+
 static bool VULKAN_INTERNAL_DefragmentMemory(
     VulkanRenderer *renderer,
     VulkanCommandBuffer *commandBuffer)
@@ -11022,8 +11838,8 @@ static bool VULKAN_INTERNAL_DefragmentMemory(
     renderer->defragInProgress = 1;
     commandBuffer->isDefrag = 1;
 
+    SDL_LockMutex(renderer->disposeLock);
     SDL_LockMutex(renderer->allocatorLock);
-    SDL_LockRWLockForWriting(renderer->defragLock);
 
     // Find an allocation that doesn't have any pending transfer operations
     Sint32 indexToDefrag = -1;
@@ -11036,8 +11852,8 @@ static bool VULKAN_INTERNAL_DefragmentMemory(
 
     if (indexToDefrag == -1) {
         // Nothing is available to defrag, but it's not an error
-        SDL_UnlockRWLock(renderer->defragLock);
         SDL_UnlockMutex(renderer->allocatorLock);
+        SDL_UnlockMutex(renderer->disposeLock);
         return true;
     }
 
@@ -11066,8 +11882,8 @@ static bool VULKAN_INTERNAL_DefragmentMemory(
                 currentRegion->vulkanBuffer->container != NULL ? currentRegion->vulkanBuffer->container->debugName : NULL);
 
             if (newBuffer == NULL) {
-                SDL_UnlockRWLock(renderer->defragLock);
                 SDL_UnlockMutex(renderer->allocatorLock);
+                SDL_UnlockMutex(renderer->disposeLock);
                 SDL_LogError(SDL_LOG_CATEGORY_GPU, "%s", "Failed to allocate defrag buffer!");
                 return false;
             }
@@ -11105,6 +11921,13 @@ static bool VULKAN_INTERNAL_DefragmentMemory(
                     VULKAN_BUFFER_USAGE_MODE_COPY_DESTINATION,
                     newBuffer);
 
+                // Need to transition the old buffer in case it is read by a separate command buffer.
+                VULKAN_INTERNAL_BufferTransitionToDefaultUsage(
+                    renderer,
+                    commandBuffer,
+                    VULKAN_BUFFER_USAGE_MODE_COPY_SOURCE,
+                    currentRegion->vulkanBuffer);
+
                 VULKAN_INTERNAL_TrackBuffer(commandBuffer, currentRegion->vulkanBuffer);
                 VULKAN_INTERNAL_TrackBuffer(commandBuffer, newBuffer);
             }
@@ -11129,11 +11952,12 @@ static bool VULKAN_INTERNAL_DefragmentMemory(
         } else if (!currentRegion->isBuffer && !currentRegion->vulkanTexture->markedForDestroy) {
             VulkanTexture *newTexture = VULKAN_INTERNAL_CreateTexture(
                 renderer,
-                &currentRegion->vulkanTexture->container->header.info);
+                &currentRegion->vulkanTexture->container->header.info,
+                currentRegion->vulkanTexture->container->debugName);
 
             if (newTexture == NULL) {
-                SDL_UnlockRWLock(renderer->defragLock);
                 SDL_UnlockMutex(renderer->allocatorLock);
+                SDL_UnlockMutex(renderer->disposeLock);
                 SDL_LogError(SDL_LOG_CATEGORY_GPU, "%s", "Failed to allocate defrag buffer!");
                 return false;
             }
@@ -11169,7 +11993,7 @@ static bool VULKAN_INTERNAL_DefragmentMemory(
                 imageCopy.srcSubresource.mipLevel = srcSubresource->level;
                 imageCopy.extent.width = SDL_max(1, info.width >> srcSubresource->level);
                 imageCopy.extent.height = SDL_max(1, info.height >> srcSubresource->level);
-                imageCopy.extent.depth = info.type == SDL_GPU_TEXTURETYPE_3D ? info.layer_count_or_depth : 1;
+                imageCopy.extent.depth = info.type == SDL_GPU_TEXTURETYPE_3D ? SDL_max(1, info.layer_count_or_depth >> srcSubresource->level) : 1;
                 imageCopy.dstOffset.x = 0;
                 imageCopy.dstOffset.y = 0;
                 imageCopy.dstOffset.z = 0;
@@ -11197,6 +12021,13 @@ static bool VULKAN_INTERNAL_DefragmentMemory(
                 VULKAN_TEXTURE_USAGE_MODE_COPY_DESTINATION,
                 newTexture);
 
+            // Need to transition the old texture in case it is read by a separate command buffer.
+            VULKAN_INTERNAL_TextureTransitionToDefaultUsage(
+                renderer,
+                commandBuffer,
+                VULKAN_TEXTURE_USAGE_MODE_COPY_SOURCE,
+                currentRegion->vulkanTexture);
+
             // re-point original container to new texture
             newTexture->container = currentRegion->vulkanTexture->container;
             newTexture->containerIndex = currentRegion->vulkanTexture->containerIndex;
@@ -11209,8 +12040,8 @@ static bool VULKAN_INTERNAL_DefragmentMemory(
         }
     }
 
-    SDL_UnlockRWLock(renderer->defragLock);
     SDL_UnlockMutex(renderer->allocatorLock);
+    SDL_UnlockMutex(renderer->disposeLock);
 
     return true;
 }
@@ -11240,6 +12071,8 @@ static bool VULKAN_SupportsTextureFormat(
         vulkanUsage |= VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT;
     }
     if (usage & (SDL_GPU_TEXTUREUSAGE_GRAPHICS_STORAGE_READ |
+                 SDL_GPU_TEXTUREUSAGE_GRAPHICS_STORAGE_WRITE |
+                 SDL_GPU_TEXTUREUSAGE_GRAPHICS_STORAGE_SIMULTANEOUS_READ_WRITE |
                  SDL_GPU_TEXTUREUSAGE_COMPUTE_STORAGE_READ |
                  SDL_GPU_TEXTUREUSAGE_COMPUTE_STORAGE_WRITE |
                  SDL_GPU_TEXTUREUSAGE_COMPUTE_STORAGE_SIMULTANEOUS_READ_WRITE)) {
@@ -11279,7 +12112,7 @@ static inline Uint8 CheckDeviceExtensions(
         supports->ext = 1;                   \
     }
         CHECK(KHR_swapchain)
-        else CHECK(KHR_maintenance1) else CHECK(KHR_driver_properties) else CHECK(KHR_portability_subset) else CHECK(MSFT_layered_driver) else CHECK(EXT_texture_compression_astc_hdr)
+        else CHECK(KHR_maintenance1) else CHECK(KHR_driver_properties) else CHECK(MSFT_layered_driver) else CHECK(EXT_texture_compression_astc_hdr)
 #undef CHECK
     }
 
@@ -11293,7 +12126,6 @@ static inline Uint32 GetDeviceExtensionCount(VulkanExtensions *supports)
         supports->KHR_swapchain +
         supports->KHR_maintenance1 +
         supports->KHR_driver_properties +
-        supports->KHR_portability_subset +
         supports->MSFT_layered_driver +
         supports->EXT_texture_compression_astc_hdr);
 }
@@ -11310,7 +12142,6 @@ static inline void CreateDeviceExtensionArray(
     CHECK(KHR_swapchain)
     CHECK(KHR_maintenance1)
     CHECK(KHR_driver_properties)
-    CHECK(KHR_portability_subset)
     CHECK(MSFT_layered_driver)
     CHECK(EXT_texture_compression_astc_hdr)
 #undef CHECK
@@ -11336,7 +12167,6 @@ static Uint8 VULKAN_INTERNAL_CheckInstanceExtensions(
     bool *supportsDebugUtils,
     bool *supportsColorspace,
     bool *supportsPhysicalDeviceProperties2,
-    bool *supportsPortabilityEnumeration,
     int *firstUnsupportedExtensionIndex)
 {
     Uint32 extensionCount, i;
@@ -11380,12 +12210,6 @@ static Uint8 VULKAN_INTERNAL_CheckInstanceExtensions(
     // Only needed for KHR_driver_properties!
     *supportsPhysicalDeviceProperties2 = SupportsInstanceExtension(
         VK_KHR_GET_PHYSICAL_DEVICE_PROPERTIES_2_EXTENSION_NAME,
-        availableExtensions,
-        extensionCount);
-
-    // Only needed for MoltenVK!
-    *supportsPortabilityEnumeration = SupportsInstanceExtension(
-        VK_KHR_PORTABILITY_ENUMERATION_EXTENSION_NAME,
         availableExtensions,
         extensionCount);
 
@@ -11838,6 +12662,15 @@ static bool VULKAN_INTERNAL_TryAddDeviceFeatures_Vulkan_11(VkPhysicalDeviceFeatu
         hasAdded = true;
     } break;
 
+    case VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_1_FEATURES:
+    {
+        VkPhysicalDeviceVulkan11Features *newFeatures = (VkPhysicalDeviceVulkan11Features *)src;
+        VULKAN_INTERNAL_AddDeviceFeatures(&dst11->storageBuffer16BitAccess,
+                                          &dst11->shaderDrawParameters,
+                                          &newFeatures->storageBuffer16BitAccess);
+        hasAdded = true;
+    } break;
+
     default:
         break;
     }
@@ -11853,19 +12686,10 @@ static bool VULKAN_INTERNAL_TryAddDeviceFeatures_Vulkan_12_Or_Later(VkPhysicalDe
                                                                     VkBaseOutStructure *src)
 {
     int minorVersion = VK_API_VERSION_MINOR(apiVersion);
-    SDL_assert(apiVersion >= 2);
+    SDL_assert(minorVersion >= 2);
     bool hasAdded = VULKAN_INTERNAL_TryAddDeviceFeatures_Vulkan_11(dst10, dst11, src);
     if (!hasAdded) {
         switch (src->sType) {
-        case VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_1_FEATURES:
-        {
-            VkPhysicalDeviceVulkan11Features *newFeatures = (VkPhysicalDeviceVulkan11Features *)src;
-            VULKAN_INTERNAL_AddDeviceFeatures(&dst11->storageBuffer16BitAccess,
-                                              &dst11->shaderDrawParameters,
-                                              &newFeatures->storageBuffer16BitAccess);
-            hasAdded = true;
-        } break;
-
         case VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_2_FEATURES:
         {
             VkPhysicalDeviceVulkan12Features *newFeatures = (VkPhysicalDeviceVulkan12Features *)src;
@@ -11998,13 +12822,12 @@ static Uint8 VULKAN_INTERNAL_CreateInstance(VulkanRenderer *renderer, VulkanFeat
      * VK_KHR_get_physical_device_properties2
      * VK_EXT_swapchain_colorspace
      * VK_EXT_debug_utils
-     * VK_KHR_portability_enumeration
      *
      * Plus additional opt-in extensions.
      */
     instanceExtensionNames = SDL_stack_alloc(
         const char *,
-        instanceExtensionCount + 4 + extraInstanceExtensionCount);
+        instanceExtensionCount + 3 + extraInstanceExtensionCount);
     const char** nextInstanceExtensionNamePtr = instanceExtensionNames;
     SDL_memcpy((void *)nextInstanceExtensionNamePtr, originalInstanceExtensionNames, instanceExtensionCount * sizeof(const char *));
     nextInstanceExtensionNamePtr += instanceExtensionCount;
@@ -12021,7 +12844,6 @@ static Uint8 VULKAN_INTERNAL_CreateInstance(VulkanRenderer *renderer, VulkanFeat
             &renderer->supportsDebugUtils,
             &renderer->supportsColorspace,
             &renderer->supportsPhysicalDeviceProperties2,
-            &renderer->supportsPortabilityEnumeration,
             &firstUnsupportedExtensionIndex)) {
         if (renderer->debugMode) {
             SDL_LogError(SDL_LOG_CATEGORY_GPU,
@@ -12057,12 +12879,6 @@ static Uint8 VULKAN_INTERNAL_CreateInstance(VulkanRenderer *renderer, VulkanFeat
         instanceExtensionCount++;
     }
 
-    if (renderer->supportsPortabilityEnumeration) {
-        *nextInstanceExtensionNamePtr++ = VK_KHR_PORTABILITY_ENUMERATION_EXTENSION_NAME;
-        instanceExtensionCount++;
-        createFlags |= VK_INSTANCE_CREATE_ENUMERATE_PORTABILITY_BIT_KHR;
-    }
-
     createInfo.sType = VK_STRUCTURE_TYPE_INSTANCE_CREATE_INFO;
     createInfo.pNext = NULL;
     createInfo.flags = createFlags;
@@ -12084,7 +12900,33 @@ static Uint8 VULKAN_INTERNAL_CreateInstance(VulkanRenderer *renderer, VulkanFeat
         createInfo.enabledLayerCount = 0;
     }
 
-    vulkanResult = vkCreateInstance(&createInfo, NULL, &renderer->instance);
+#ifdef HAVE_GPU_OPENXR
+    if (renderer->xrInstance) {
+        XrResult xrResult;
+        PFN_xrCreateVulkanInstanceKHR xrCreateVulkanInstanceKHR;
+        if ((xrResult = xrGetInstanceProcAddr(renderer->xrInstance, "xrCreateVulkanInstanceKHR", (PFN_xrVoidFunction *)&xrCreateVulkanInstanceKHR)) != XR_SUCCESS) {
+            SDL_LogDebug(SDL_LOG_CATEGORY_GPU, "Failed to get xrCreateVulkanInstanceKHR");
+            SDL_stack_free((char *)instanceExtensionNames);
+            return 0;
+        }
+
+        XrVulkanInstanceCreateInfoKHR xrCreateInfo;
+        SDL_zero(xrCreateInfo);
+        xrCreateInfo.type = XR_TYPE_VULKAN_INSTANCE_CREATE_INFO_KHR;
+        xrCreateInfo.vulkanCreateInfo = &createInfo;
+        xrCreateInfo.systemId = renderer->xrSystemId;
+        xrCreateInfo.pfnGetInstanceProcAddr = (PFN_vkGetInstanceProcAddr)SDL_Vulkan_GetVkGetInstanceProcAddr();
+        SDL_assert(xrCreateInfo.pfnGetInstanceProcAddr);
+        if ((xrResult = xrCreateVulkanInstanceKHR(renderer->xrInstance, &xrCreateInfo, &renderer->instance, &vulkanResult)) != XR_SUCCESS) {
+            SDL_LogDebug(SDL_LOG_CATEGORY_GPU, "Failed to create vulkan instance, reason %d, %d", xrResult, vulkanResult);
+            SDL_stack_free((char *)instanceExtensionNames);
+            return 0;
+        }
+    } else
+#endif // HAVE_GPU_OPENXR
+    {
+        vulkanResult = vkCreateInstance(&createInfo, NULL, &renderer->instance);
+    }
     SDL_stack_free((char *)instanceExtensionNames);
 
     if (vulkanResult != VK_SUCCESS) {
@@ -12118,8 +12960,8 @@ static bool VULKAN_INTERNAL_GetDeviceRank(
     bool isConformant;
 
     VkPhysicalDeviceType deviceType;
+    VkPhysicalDeviceProperties2KHR physicalDeviceProperties;
     if (physicalDeviceExtensions->KHR_driver_properties || physicalDeviceExtensions->MSFT_layered_driver) {
-        VkPhysicalDeviceProperties2KHR physicalDeviceProperties;
         VkPhysicalDeviceDriverPropertiesKHR physicalDeviceDriverProperties = { 0 };
         VkPhysicalDeviceLayeredDriverPropertiesMSFT physicalDeviceLayeredDriverProperties = { 0 };
         void** ppNext = &physicalDeviceProperties.pNext;
@@ -12169,11 +13011,10 @@ static bool VULKAN_INTERNAL_GetDeviceRank(
             deviceType = physicalDeviceProperties.properties.deviceType;
         }
     } else {
-        VkPhysicalDeviceProperties physicalDeviceProperties;
         renderer->vkGetPhysicalDeviceProperties(
             physicalDevice,
-            &physicalDeviceProperties);
-        deviceType = physicalDeviceProperties.deviceType;
+            &physicalDeviceProperties.properties);
+        deviceType = physicalDeviceProperties.properties.deviceType;
         isConformant = true; // We can't check this, so just assume it's conformant
     }
 
@@ -12192,6 +13033,7 @@ static bool VULKAN_INTERNAL_GetDeviceRank(
      * -flibit
      */
     if (!isConformant) {
+        SDL_LogWarn(SDL_LOG_CATEGORY_GPU, "Device %s is not Vulkan-conformant, skipping", physicalDeviceProperties.properties.deviceName);
         return 0;
     }
 
@@ -12266,7 +13108,10 @@ static Uint8 VULKAN_INTERNAL_IsDeviceSuitable(
         (!deviceFeatures.shaderClipDistance && features->desiredVulkan10DeviceFeatures.shaderClipDistance) ||
         (!deviceFeatures.drawIndirectFirstInstance && features->desiredVulkan10DeviceFeatures.drawIndirectFirstInstance) ||
         (!deviceFeatures.sampleRateShading && features->desiredVulkan10DeviceFeatures.sampleRateShading) ||
-        (!deviceFeatures.samplerAnisotropy && features->desiredVulkan10DeviceFeatures.samplerAnisotropy)) {
+        (!deviceFeatures.samplerAnisotropy && features->desiredVulkan10DeviceFeatures.samplerAnisotropy) ||
+        (!deviceFeatures.occlusionQueryPrecise && features->desiredVulkan10DeviceFeatures.occlusionQueryPrecise) ||
+        (!deviceFeatures.fragmentStoresAndAtomics && features->desiredVulkan10DeviceFeatures.fragmentStoresAndAtomics) ||
+        (!deviceFeatures.vertexPipelineStoresAndAtomics && features->desiredVulkan10DeviceFeatures.vertexPipelineStoresAndAtomics)) {
         return 0;
     }
 
@@ -12374,87 +13219,139 @@ static Uint8 VULKAN_INTERNAL_DeterminePhysicalDevice(VulkanRenderer *renderer, V
     Uint32 suitableQueueFamilyIndex;
     Uint64 highestRank;
 
-    vulkanResult = renderer->vkEnumeratePhysicalDevices(
-        renderer->instance,
-        &physicalDeviceCount,
-        NULL);
-    CHECK_VULKAN_ERROR_AND_RETURN(vulkanResult, vkEnumeratePhysicalDevices, 0);
-
-    if (physicalDeviceCount == 0) {
-        SDL_LogInfo(SDL_LOG_CATEGORY_GPU, "Failed to find any GPUs with Vulkan support");
-        return 0;
-    }
-
-    physicalDevices = SDL_stack_alloc(VkPhysicalDevice, physicalDeviceCount);
-    physicalDeviceExtensions = SDL_stack_alloc(VulkanExtensions, physicalDeviceCount);
-
-    vulkanResult = renderer->vkEnumeratePhysicalDevices(
-        renderer->instance,
-        &physicalDeviceCount,
-        physicalDevices);
-
-    /* This should be impossible to hit, but from what I can tell this can
-     * be triggered not because the array is too small, but because there
-     * were drivers that turned out to be bogus, so this is the loader's way
-     * of telling us that the list is now smaller than expected :shrug:
-     */
-    if (vulkanResult == VK_INCOMPLETE) {
-        SDL_LogWarn(SDL_LOG_CATEGORY_GPU, "vkEnumeratePhysicalDevices returned VK_INCOMPLETE, will keep trying anyway...");
-        vulkanResult = VK_SUCCESS;
-    }
-
-    if (vulkanResult != VK_SUCCESS) {
-        SDL_LogWarn(
-            SDL_LOG_CATEGORY_GPU,
-            "vkEnumeratePhysicalDevices failed: %s",
-            VkErrorMessages(vulkanResult));
-        SDL_stack_free(physicalDevices);
-        SDL_stack_free(physicalDeviceExtensions);
-        return 0;
-    }
-
-    // Any suitable device will do, but we'd like the best
-    suitableIndex = -1;
-    suitableQueueFamilyIndex = 0;
-    highestRank = 0;
-    for (i = 0; i < physicalDeviceCount; i += 1) {
+#ifdef HAVE_GPU_OPENXR
+    // When XR is enabled, let the OpenXR runtime choose the physical device
+    if (renderer->xrInstance) {
+        XrResult xrResult;
+        VulkanExtensions xrPhysicalDeviceExtensions;
         Uint32 queueFamilyIndex;
-        Uint64 deviceRank;
+        PFN_xrGetVulkanGraphicsDevice2KHR xrGetVulkanGraphicsDevice2KHR;
 
+        xrResult = xrGetInstanceProcAddr(
+            renderer->xrInstance,
+            "xrGetVulkanGraphicsDevice2KHR",
+            (PFN_xrVoidFunction *)&xrGetVulkanGraphicsDevice2KHR);
+        if (xrResult != XR_SUCCESS) {
+            SDL_LogError(SDL_LOG_CATEGORY_GPU, "Failed to get xrGetVulkanGraphicsDevice2KHR, result: %d", xrResult);
+            return 0;
+        }
+
+        XrVulkanGraphicsDeviceGetInfoKHR graphicsDeviceGetInfo;
+        SDL_zero(graphicsDeviceGetInfo);
+        graphicsDeviceGetInfo.type = XR_TYPE_VULKAN_GRAPHICS_DEVICE_GET_INFO_KHR;
+        graphicsDeviceGetInfo.systemId = renderer->xrSystemId;
+        graphicsDeviceGetInfo.vulkanInstance = renderer->instance;
+
+        xrResult = xrGetVulkanGraphicsDevice2KHR(
+            renderer->xrInstance,
+            &graphicsDeviceGetInfo,
+            &renderer->physicalDevice);
+        if (xrResult != XR_SUCCESS) {
+            SDL_LogError(SDL_LOG_CATEGORY_GPU, "xrGetVulkanGraphicsDevice2KHR failed, result: %d", xrResult);
+            return 0;
+        }
+
+        // Verify the XR-chosen device is suitable
         if (!VULKAN_INTERNAL_IsDeviceSuitable(
                 renderer,
                 features,
-                physicalDevices[i],
-                &physicalDeviceExtensions[i],
+                renderer->physicalDevice,
+                &xrPhysicalDeviceExtensions,
                 &queueFamilyIndex)) {
-            // Device does not meet the minimum requirements, skip it entirely
-            continue;
+            SDL_LogError(SDL_LOG_CATEGORY_GPU, "The physical device chosen by the OpenXR runtime is not suitable");
+            return 0;
         }
 
-        deviceRank = highestRank;
-        if (VULKAN_INTERNAL_GetDeviceRank(
-                renderer,
-                physicalDevices[i],
-                &physicalDeviceExtensions[i],
-                &deviceRank)) {
-            /* Use this for rendering.
-             * Note that this may override a previous device that
-             * supports rendering, but shares the same device rank.
-             */
-            suitableIndex = i;
-            suitableQueueFamilyIndex = queueFamilyIndex;
-            highestRank = deviceRank;
-        }
-    }
+        renderer->supports = xrPhysicalDeviceExtensions;
+        renderer->queueFamilyIndex = queueFamilyIndex;
+    } else
+#endif // HAVE_GPU_OPENXR
+    {
+        vulkanResult = renderer->vkEnumeratePhysicalDevices(
+            renderer->instance,
+            &physicalDeviceCount,
+            NULL);
+        CHECK_VULKAN_ERROR_AND_RETURN(vulkanResult, vkEnumeratePhysicalDevices, 0);
 
-    if (suitableIndex != -1) {
-        renderer->supports = physicalDeviceExtensions[suitableIndex];
-        renderer->physicalDevice = physicalDevices[suitableIndex];
-        renderer->queueFamilyIndex = suitableQueueFamilyIndex;
-    } else {
+        if (physicalDeviceCount == 0) {
+            SDL_LogInfo(SDL_LOG_CATEGORY_GPU, "Failed to find any GPUs with Vulkan support");
+            return 0;
+        }
+
+        physicalDevices = SDL_stack_alloc(VkPhysicalDevice, physicalDeviceCount);
+        physicalDeviceExtensions = SDL_stack_alloc(VulkanExtensions, physicalDeviceCount);
+
+        vulkanResult = renderer->vkEnumeratePhysicalDevices(
+            renderer->instance,
+            &physicalDeviceCount,
+            physicalDevices);
+
+        /* This should be impossible to hit, but from what I can tell this can
+         * be triggered not because the array is too small, but because there
+         * were drivers that turned out to be bogus, so this is the loader's way
+         * of telling us that the list is now smaller than expected :shrug:
+         */
+        if (vulkanResult == VK_INCOMPLETE) {
+            SDL_LogWarn(SDL_LOG_CATEGORY_GPU, "vkEnumeratePhysicalDevices returned VK_INCOMPLETE, will keep trying anyway...");
+            vulkanResult = VK_SUCCESS;
+        }
+
+        if (vulkanResult != VK_SUCCESS) {
+            SDL_LogWarn(
+                SDL_LOG_CATEGORY_GPU,
+                "vkEnumeratePhysicalDevices failed: %s",
+                VkErrorMessages(vulkanResult));
+            SDL_stack_free(physicalDevices);
+            SDL_stack_free(physicalDeviceExtensions);
+            return 0;
+        }
+
+        // Any suitable device will do, but we'd like the best
+        suitableIndex = -1;
+        suitableQueueFamilyIndex = 0;
+        highestRank = 0;
+        for (i = 0; i < physicalDeviceCount; i += 1) {
+            Uint32 queueFamilyIndex;
+            Uint64 deviceRank;
+
+            if (!VULKAN_INTERNAL_IsDeviceSuitable(
+                    renderer,
+                    features,
+                    physicalDevices[i],
+                    &physicalDeviceExtensions[i],
+                    &queueFamilyIndex)) {
+                // Device does not meet the minimum requirements, skip it entirely
+                continue;
+            }
+
+            deviceRank = highestRank;
+            if (VULKAN_INTERNAL_GetDeviceRank(
+                    renderer,
+                    physicalDevices[i],
+                    &physicalDeviceExtensions[i],
+                    &deviceRank)) {
+                /* Use this for rendering.
+                 * Note that this may override a previous device that
+                 * supports rendering, but shares the same device rank.
+                 */
+                suitableIndex = i;
+                suitableQueueFamilyIndex = queueFamilyIndex;
+                highestRank = deviceRank;
+            }
+        }
+
+        if (suitableIndex != -1) {
+            renderer->supports = physicalDeviceExtensions[suitableIndex];
+            renderer->physicalDevice = physicalDevices[suitableIndex];
+            renderer->queueFamilyIndex = suitableQueueFamilyIndex;
+        } else {
+            SDL_stack_free(physicalDevices);
+            SDL_stack_free(physicalDeviceExtensions);
+            return 0;
+        }
+
         SDL_stack_free(physicalDevices);
         SDL_stack_free(physicalDeviceExtensions);
-        return 0;
     }
 
     renderer->physicalDeviceProperties.sType =
@@ -12478,12 +13375,14 @@ static Uint8 VULKAN_INTERNAL_DeterminePhysicalDevice(VulkanRenderer *renderer, V
             &renderer->physicalDeviceProperties.properties);
     }
 
+    if (renderer->physicalDeviceProperties.properties.deviceType == VK_PHYSICAL_DEVICE_TYPE_CPU) {
+        SDL_LogWarn(SDL_LOG_CATEGORY_GPU, "Selected Vulkan device is CPU-based, this is rarely intentional");
+    }
+
     renderer->vkGetPhysicalDeviceMemoryProperties(
         renderer->physicalDevice,
         &renderer->memoryProperties);
 
-    SDL_stack_free(physicalDevices);
-    SDL_stack_free(physicalDeviceExtensions);
     return 1;
 }
 
@@ -12494,8 +13393,8 @@ static Uint8 VULKAN_INTERNAL_CreateLogicalDevice(
     VkResult vulkanResult;
     VkDeviceCreateInfo deviceCreateInfo;
     VkPhysicalDeviceFeatures haveDeviceFeatures;
-    VkPhysicalDevicePortabilitySubsetFeaturesKHR portabilityFeatures;
     const char **deviceExtensions;
+    Uint32 extensionCount, i;
 
     VkDeviceQueueCreateInfo queueCreateInfo;
     float queuePriority = 1.0f;
@@ -12529,39 +13428,27 @@ static Uint8 VULKAN_INTERNAL_CreateLogicalDevice(
     // creating the logical device
 
     deviceCreateInfo.sType = VK_STRUCTURE_TYPE_DEVICE_CREATE_INFO;
-    if (renderer->supports.KHR_portability_subset) {
-        portabilityFeatures.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PORTABILITY_SUBSET_FEATURES_KHR;
-        portabilityFeatures.pNext = NULL;
-        portabilityFeatures.constantAlphaColorBlendFactors = VK_FALSE;
-        portabilityFeatures.events = VK_FALSE;
-        portabilityFeatures.imageViewFormatReinterpretation = VK_FALSE;
-        portabilityFeatures.imageViewFormatSwizzle = VK_TRUE;
-        portabilityFeatures.imageView2DOn3DImage = VK_FALSE;
-        portabilityFeatures.multisampleArrayImage = VK_FALSE;
-        portabilityFeatures.mutableComparisonSamplers = VK_FALSE;
-        portabilityFeatures.pointPolygons = VK_FALSE;
-        portabilityFeatures.samplerMipLodBias = VK_FALSE; // Technically should be true, but eh
-        portabilityFeatures.separateStencilMaskRef = VK_FALSE;
-        portabilityFeatures.shaderSampleRateInterpolationFunctions = VK_FALSE;
-        portabilityFeatures.tessellationIsolines = VK_FALSE;
-        portabilityFeatures.tessellationPointMode = VK_FALSE;
-        portabilityFeatures.triangleFans = VK_FALSE;
-        portabilityFeatures.vertexAttributeAccessBeyondStride = VK_FALSE;
-        deviceCreateInfo.pNext = &portabilityFeatures;
-    } else {
-        deviceCreateInfo.pNext = NULL;
-    }
+    deviceCreateInfo.pNext = NULL;
     deviceCreateInfo.flags = 0;
     deviceCreateInfo.queueCreateInfoCount = 1;
     deviceCreateInfo.pQueueCreateInfos = &queueCreateInfo;
     deviceCreateInfo.enabledLayerCount = 0;
     deviceCreateInfo.ppEnabledLayerNames = NULL;
-    deviceCreateInfo.enabledExtensionCount = GetDeviceExtensionCount(
+
+    // Create the list of device extensions to enable (internal extension + opt-in extensions)
+    extensionCount = GetDeviceExtensionCount(
         &renderer->supports);
+
     deviceExtensions = SDL_stack_alloc(
         const char *,
-        deviceCreateInfo.enabledExtensionCount);
+        extensionCount + features->additionalDeviceExtensionCount);
+
     CreateDeviceExtensionArray(&renderer->supports, deviceExtensions);
+    for (i = 0; i < features->additionalDeviceExtensionCount; ++i) {
+        deviceExtensions[extensionCount++] = features->additionalDeviceExtensionNames[i];
+    }
+
+    deviceCreateInfo.enabledExtensionCount = extensionCount;
     deviceCreateInfo.ppEnabledExtensionNames = deviceExtensions;
 
     VkPhysicalDeviceFeatures2 featureList;
@@ -12625,11 +13512,38 @@ static Uint8 VULKAN_INTERNAL_CreateLogicalDevice(
         deviceCreateInfo.pEnabledFeatures = &features->desiredVulkan10DeviceFeatures;
     }
 
-    vulkanResult = renderer->vkCreateDevice(
-        renderer->physicalDevice,
-        &deviceCreateInfo,
-        NULL,
-        &renderer->logicalDevice);
+#ifdef HAVE_GPU_OPENXR
+    if (renderer->xrInstance) {
+        XrResult xrResult;
+        PFN_xrCreateVulkanDeviceKHR xrCreateVulkanDeviceKHR;
+        if ((xrResult = xrGetInstanceProcAddr(renderer->xrInstance, "xrCreateVulkanDeviceKHR", (PFN_xrVoidFunction *)&xrCreateVulkanDeviceKHR)) != XR_SUCCESS) {
+            SDL_LogDebug(SDL_LOG_CATEGORY_GPU, "Failed to get xrCreateVulkanDeviceKHR");
+            SDL_stack_free((void *)deviceExtensions);
+            return 0;
+        }
+
+        XrVulkanDeviceCreateInfoKHR xrDeviceCreateInfo;
+        SDL_zero(xrDeviceCreateInfo);
+        xrDeviceCreateInfo.type = XR_TYPE_VULKAN_DEVICE_CREATE_INFO_KHR;
+        xrDeviceCreateInfo.vulkanCreateInfo = &deviceCreateInfo;
+        xrDeviceCreateInfo.systemId = renderer->xrSystemId;
+        xrDeviceCreateInfo.vulkanPhysicalDevice = renderer->physicalDevice;
+        xrDeviceCreateInfo.pfnGetInstanceProcAddr = (PFN_vkGetInstanceProcAddr)SDL_Vulkan_GetVkGetInstanceProcAddr();
+        SDL_assert(xrDeviceCreateInfo.pfnGetInstanceProcAddr);
+        if ((xrResult = xrCreateVulkanDeviceKHR(renderer->xrInstance, &xrDeviceCreateInfo, &renderer->logicalDevice, &vulkanResult)) != XR_SUCCESS) {
+            SDL_LogError(SDL_LOG_CATEGORY_GPU, "Failed to create OpenXR Vulkan logical device, result %d, %d", xrResult, vulkanResult);
+            SDL_stack_free((void *)deviceExtensions);
+            return 0;
+        }
+    } else
+#endif // HAVE_GPU_OPENXR
+    {
+        vulkanResult = renderer->vkCreateDevice(
+            renderer->physicalDevice,
+            &deviceCreateInfo,
+            NULL,
+            &renderer->logicalDevice);
+    }
     SDL_stack_free((void *)deviceExtensions);
     CHECK_VULKAN_ERROR_AND_RETURN(vulkanResult, vkCreateDevice, 0);
 
@@ -12701,11 +13615,14 @@ static bool VULKAN_INTERNAL_PrepareVulkan(
     features->desiredVulkan10DeviceFeatures.depthClamp = SDL_GetBooleanProperty(props, SDL_PROP_GPU_DEVICE_CREATE_FEATURE_DEPTH_CLAMPING_BOOLEAN, true) ? VK_TRUE : VK_FALSE;
     features->desiredVulkan10DeviceFeatures.shaderClipDistance = SDL_GetBooleanProperty(props, SDL_PROP_GPU_DEVICE_CREATE_FEATURE_CLIP_DISTANCE_BOOLEAN, true) ? VK_TRUE : VK_FALSE;
     features->desiredVulkan10DeviceFeatures.drawIndirectFirstInstance = SDL_GetBooleanProperty(props, SDL_PROP_GPU_DEVICE_CREATE_FEATURE_INDIRECT_DRAW_FIRST_INSTANCE_BOOLEAN, true) ? VK_TRUE : VK_FALSE;
+    features->desiredVulkan10DeviceFeatures.vertexPipelineStoresAndAtomics = SDL_GetBooleanProperty(props, SDL_PROP_GPU_DEVICE_CREATE_FEATURE_VERTEX_STAGE_STORAGE_WRITE_BOOLEAN, true) ? VK_TRUE : VK_FALSE;
 
     // These features have near universal support so they are always enabled
     features->desiredVulkan10DeviceFeatures.independentBlend = VK_TRUE;
     features->desiredVulkan10DeviceFeatures.sampleRateShading = VK_TRUE;
     features->desiredVulkan10DeviceFeatures.imageCubeArray = VK_TRUE;
+    features->desiredVulkan10DeviceFeatures.occlusionQueryPrecise = VK_TRUE;
+    features->desiredVulkan10DeviceFeatures.fragmentStoresAndAtomics = VK_TRUE;
 
     // Handle opt-in device features
     VULKAN_INTERNAL_AddOptInVulkanOptions(props, renderer, features);
@@ -12728,6 +13645,69 @@ static bool VULKAN_INTERNAL_PrepareVulkan(
     return true;
 }
 
+#ifdef HAVE_GPU_OPENXR
+static bool VULKAN_INTERNAL_SearchForOpenXrGpuExtension(XrExtensionProperties *found_extension)
+{
+    XrResult result;
+    Uint32 extension_count;
+    Uint32 i;
+
+    result = xrEnumerateInstanceExtensionProperties(NULL, 0, &extension_count, NULL);
+    if (result != XR_SUCCESS)
+        return false;
+
+    XrExtensionProperties *extension_properties = (XrExtensionProperties *)SDL_calloc(extension_count, sizeof(XrExtensionProperties));
+    for (i = 0; i < extension_count; i++)
+        extension_properties[i].type = XR_TYPE_EXTENSION_PROPERTIES;
+
+    result = xrEnumerateInstanceExtensionProperties(NULL, extension_count, &extension_count, extension_properties);
+    if (result != XR_SUCCESS) {
+        SDL_free(extension_properties);
+        return false;
+    }
+
+    for (i = 0; i < extension_count; i++) {
+        XrExtensionProperties extension = extension_properties[i];
+
+        // NOTE: as generally recommended, we support KHR_vulkan_enable2 *only*
+        // see https://fredemmott.com/blog/2024/11/25/best-practices-for-openxr-api-layers.html
+        if (SDL_strcmp(extension.extensionName, XR_KHR_VULKAN_ENABLE2_EXTENSION_NAME) == 0) {
+            SDL_LogInfo(SDL_LOG_CATEGORY_GPU, "Found " XR_KHR_VULKAN_ENABLE2_EXTENSION_NAME " extension");
+
+            *found_extension = extension;
+
+            SDL_free(extension_properties);
+            return true;
+        }
+    }
+
+    SDL_free(extension_properties);
+    return false;
+}
+
+static XrResult VULKAN_INTERNAL_GetXrMinimumVulkanApiVersion(XrVersion *minimumVulkanApiVersion, XrInstance instance, XrSystemId systemId)
+{
+    XrResult xrResult;
+
+    PFN_xrGetVulkanGraphicsRequirements2KHR xrGetVulkanGraphicsRequirements2KHR;
+    if ((xrResult = xrGetInstanceProcAddr(instance, "xrGetVulkanGraphicsRequirements2KHR", (PFN_xrVoidFunction *)&xrGetVulkanGraphicsRequirements2KHR)) != XR_SUCCESS) {
+        SDL_LogDebug(SDL_LOG_CATEGORY_GPU, "Failed to get xrGetVulkanGraphicsRequirements2KHR");
+        return xrResult;
+    }
+
+    XrGraphicsRequirementsVulkanKHR graphicsRequirementsVulkan;
+    SDL_zero(graphicsRequirementsVulkan);
+    graphicsRequirementsVulkan.type = XR_TYPE_GRAPHICS_REQUIREMENTS_VULKAN2_KHR;
+    if ((xrResult = xrGetVulkanGraphicsRequirements2KHR(instance, systemId, &graphicsRequirementsVulkan)) != XR_SUCCESS) {
+        SDL_LogDebug(SDL_LOG_CATEGORY_GPU, "Failed to get vulkan graphics requirements, got OpenXR error %d", xrResult);
+        return xrResult;
+    }
+
+    *minimumVulkanApiVersion = graphicsRequirementsVulkan.minApiVersionSupported;
+    return XR_SUCCESS;
+}
+#endif // HAVE_GPU_OPENXR
+
 static bool VULKAN_PrepareDriver(SDL_VideoDevice *_this, SDL_PropertiesID props)
 {
     // Set up dummy VulkanRenderer
@@ -12747,6 +13727,79 @@ static bool VULKAN_PrepareDriver(SDL_VideoDevice *_this, SDL_PropertiesID props)
         return false;
     }
 
+#ifdef HAVE_GPU_OPENXR
+    XrResult xrResult;
+    XrInstancePfns *instancePfns = NULL;
+    XrInstance xrInstance = XR_NULL_HANDLE;
+    XrSystemId xrSystemId = XR_NULL_HANDLE;
+    bool xr = SDL_GetBooleanProperty(props, SDL_PROP_GPU_DEVICE_CREATE_XR_ENABLE_BOOLEAN, false);
+
+#ifdef SDL_PLATFORM_ANDROID
+    /* On Android/Quest, don't test XR in PrepareDriver. The Quest OpenXR runtime
+     * can't handle having its instance created and destroyed during preparation
+     * and then recreated during device creation. Just return true for XR mode
+     * and let CreateDevice do the real work. */
+    if (xr) {
+        SDL_Vulkan_UnloadLibrary();
+        return true;
+    }
+#endif
+
+    if (xr) {
+        if (!SDL_OpenXR_LoadLibrary()) {
+            SDL_LogWarn(SDL_LOG_CATEGORY_GPU, "Vulkan: Failed to load OpenXR: %s", SDL_GetError());
+            SDL_Vulkan_UnloadLibrary();
+            return false;
+        }
+
+        XrExtensionProperties gpuExtension;
+        if (!VULKAN_INTERNAL_SearchForOpenXrGpuExtension(&gpuExtension)) {
+            SDL_SetError("Failed to find a suitable OpenXR GPU extension.");
+            SDL_Vulkan_UnloadLibrary();
+            SDL_OpenXR_UnloadLibrary();
+            return false;
+        }
+
+        const char *extensionName = gpuExtension.extensionName;
+        if ((xrResult = xrCreateInstance(&(XrInstanceCreateInfo){
+                 .type = XR_TYPE_INSTANCE_CREATE_INFO,
+                 .applicationInfo = {
+                     .apiVersion = SDL_GetNumberProperty(props, SDL_PROP_GPU_DEVICE_CREATE_XR_VERSION_NUMBER, XR_API_VERSION_1_0),
+                     .applicationName = "SDL",
+                 },
+                 .enabledExtensionCount = 1,
+                 .enabledExtensionNames = &extensionName,
+             },
+                 &xrInstance)) != XR_SUCCESS) {
+            SDL_LogDebug(SDL_LOG_CATEGORY_GPU, "Failed to create OpenXR instance");
+            SDL_Vulkan_UnloadLibrary();
+            SDL_OpenXR_UnloadLibrary();
+            return false;
+        }
+
+        instancePfns = SDL_OPENXR_LoadInstanceSymbols(xrInstance);
+        if (!instancePfns) {
+            SDL_LogDebug(SDL_LOG_CATEGORY_GPU, "Failed to load needed OpenXR instance symbols");
+            SDL_Vulkan_UnloadLibrary();
+            SDL_OpenXR_UnloadLibrary();
+            return false;
+        }
+
+        if ((xrResult = instancePfns->xrGetSystem(xrInstance, &(XrSystemGetInfo){
+                                                                  .type = XR_TYPE_SYSTEM_GET_INFO,
+                                                                  .formFactor = (XrFormFactor)SDL_GetNumberProperty(props, SDL_PROP_GPU_DEVICE_CREATE_XR_FORM_FACTOR_NUMBER, XR_FORM_FACTOR_HEAD_MOUNTED_DISPLAY),
+                                                              },
+                 &xrSystemId)) != XR_SUCCESS) {
+            SDL_LogDebug(SDL_LOG_CATEGORY_GPU, "Failed to get OpenXR system");
+            instancePfns->xrDestroyInstance(xrInstance);
+            SDL_Vulkan_UnloadLibrary();
+            SDL_OpenXR_UnloadLibrary();
+            SDL_free(instancePfns);
+            return false;
+        }
+    }
+#endif // HAVE_GPU_OPENXR
+
     renderer = (VulkanRenderer *)SDL_calloc(1, sizeof(*renderer));
     if (renderer) {
         // This needs to be set early for log filtering
@@ -12754,16 +13807,305 @@ static bool VULKAN_PrepareDriver(SDL_VideoDevice *_this, SDL_PropertiesID props)
 
         renderer->preferLowPower = SDL_GetBooleanProperty(props, SDL_PROP_GPU_DEVICE_CREATE_PREFERLOWPOWER_BOOLEAN, false);
 
+        renderer->minimumVkVersion = VK_API_VERSION_1_0;
+#ifdef HAVE_GPU_OPENXR
+        renderer->xrInstance = xrInstance;
+        renderer->xrSystemId = xrSystemId;
+
+        if (xr) {
+            XrVersion minimumVkVersionXr;
+            xrResult = VULKAN_INTERNAL_GetXrMinimumVulkanApiVersion(&minimumVkVersionXr, xrInstance, xrSystemId);
+            if (xrResult != XR_SUCCESS) {
+                SDL_SetError("Failed to get the minimum supported Vulkan API version.");
+                instancePfns->xrDestroyInstance(xrInstance);
+                SDL_Vulkan_UnloadLibrary();
+                SDL_OpenXR_UnloadLibrary();
+                SDL_free(instancePfns);
+                SDL_free(renderer);
+                return false;
+            }
+            renderer->minimumVkVersion = VK_MAKE_API_VERSION(
+                0,
+                XR_VERSION_MAJOR(minimumVkVersionXr),
+                XR_VERSION_MINOR(minimumVkVersionXr),
+                XR_VERSION_PATCH(minimumVkVersionXr));
+        }
+#endif // HAVE_GPU_OPENXR
+
         result = VULKAN_INTERNAL_PrepareVulkan(renderer, &features, props);
         if (result) {
             renderer->vkDestroyInstance(renderer->instance, NULL);
         }
+
+#ifdef HAVE_GPU_OPENXR
+        if (instancePfns) {
+            instancePfns->xrDestroyInstance(xrInstance);
+            SDL_free(instancePfns);
+            SDL_OpenXR_UnloadLibrary();
+        }
+#endif // HAVE_GPU_OPENXR
 
         SDL_free(renderer);
     }
     SDL_Vulkan_UnloadLibrary();
 
     return result;
+}
+
+static XrResult VULKAN_DestroyXRSwapchain(
+    SDL_GPURenderer *driverData,
+    XrSwapchain swapchain,
+    SDL_GPUTexture **swapchainImages)
+{
+#ifdef HAVE_GPU_OPENXR
+    XrResult result;
+    VulkanRenderer *renderer = (VulkanRenderer *)driverData;
+
+    VULKAN_Wait(driverData);
+
+    Uint32 swapchainCount;
+    result = renderer->xr->xrEnumerateSwapchainImages(swapchain, 0, &swapchainCount, NULL);
+    if (result != XR_SUCCESS) {
+        return result;
+    }
+
+    // We always want to destroy the swapchain images, so don't early return if xrDestroySwapchain fails for some reason
+    for (Uint32 i = 0; i < swapchainCount; i++) {
+        VulkanTextureContainer *container = (VulkanTextureContainer *)swapchainImages[i];
+
+        if (!container->externallyManaged) {
+            SDL_SetError("Invalid GPU Texture handle.");
+            return XR_ERROR_HANDLE_INVALID;
+        }
+
+        VULKAN_INTERNAL_DestroyTexture(renderer, container->activeTexture);
+
+        // Free the container now that it's unused
+        SDL_free(container);
+    }
+
+    SDL_free(swapchainImages);
+
+    return renderer->xr->xrDestroySwapchain(swapchain);
+#else
+    SDL_SetError("SDL not built with OpenXR support");
+    return XR_ERROR_FUNCTION_UNSUPPORTED;
+#endif
+}
+
+static SDL_GPUTextureFormat* VULKAN_GetXRSwapchainFormats(
+    SDL_GPURenderer *driverData,
+    XrSession session,
+    int *num_formats)
+{
+#ifdef HAVE_GPU_OPENXR
+    XrResult result;
+    Uint32 i, j, num_supported_formats;
+    int64_t *supported_formats;
+    VulkanRenderer *renderer = (VulkanRenderer *)driverData;
+
+    result = renderer->xr->xrEnumerateSwapchainFormats(session, 0, &num_supported_formats, NULL);
+    if (result != XR_SUCCESS) return NULL;
+    supported_formats = SDL_stack_alloc(int64_t, num_supported_formats);
+    result = renderer->xr->xrEnumerateSwapchainFormats(session, num_supported_formats, &num_supported_formats, supported_formats);
+    if (result != XR_SUCCESS) {
+        SDL_stack_free(supported_formats);
+        return NULL;
+    }
+
+    SDL_GPUTextureFormat *sdl_formats = SDL_stack_alloc(SDL_GPUTextureFormat, num_supported_formats);
+    uint32_t num_found_formats = 0;
+
+    // Iterate over all formats the runtime supports
+    for (i = 0; i < num_supported_formats; i++) {
+        // Iterate over all formats we support
+        for (j = 0; j < SDL_arraysize(SDLToVK_TextureFormat); j++) {
+            if (SDLToVK_TextureFormat[j] == supported_formats[i]) {
+                // Add the format match we found, linearly. The output order should match the order of the runtime.
+                sdl_formats[num_found_formats++] = j;
+                break;
+            }
+        }
+    }
+
+    SDL_stack_free(supported_formats);
+
+    if (num_found_formats == 0) {
+        SDL_SetError("Failed to find a swapchain format supported by both OpenXR and SDL");
+        SDL_stack_free(sdl_formats);
+        return NULL;
+    }
+
+    SDL_GPUTextureFormat *retval = (SDL_GPUTextureFormat *)SDL_calloc((size_t)num_found_formats + 1, sizeof(SDL_GPUTextureFormat));
+    SDL_memcpy(retval, sdl_formats, sizeof(SDL_GPUTextureFormat) * num_found_formats); // Copy the translated formats
+    retval[num_found_formats] = SDL_GPU_TEXTUREFORMAT_INVALID; // Add a termination for good measure
+
+    *num_formats = num_found_formats;
+
+    SDL_stack_free(supported_formats);
+
+    return retval;
+#else
+    SDL_SetError("SDL not built with OpenXR support");
+    return NULL;
+#endif
+}
+
+static XrResult VULKAN_CreateXRSwapchain(
+    SDL_GPURenderer *driverData,
+    XrSession session,
+    const XrSwapchainCreateInfo *oldCreateInfo,
+    SDL_GPUTextureFormat format,
+    XrSwapchain *swapchain,
+    SDL_GPUTexture ***textures)
+{
+#ifdef HAVE_GPU_OPENXR
+    XrResult result;
+    Uint32 i, j;
+    VulkanRenderer *renderer = (VulkanRenderer *)driverData;
+
+    XrSwapchainCreateInfo createInfo = *oldCreateInfo;
+    createInfo.format = SDLToVK_TextureFormat[format];
+
+    result = renderer->xr->xrCreateSwapchain(session, &createInfo, swapchain);
+    if (result != XR_SUCCESS) return result;
+
+    Uint32 swapchainImageCount;
+    result = renderer->xr->xrEnumerateSwapchainImages(*swapchain, 0, &swapchainImageCount, NULL);
+    if (result != XR_SUCCESS) return result;
+
+    XrSwapchainImageVulkan2KHR *swapchainImages = (XrSwapchainImageVulkan2KHR *)SDL_calloc(swapchainImageCount, sizeof(XrSwapchainImageVulkan2KHR));
+    for (i = 0; i < swapchainImageCount; i++) swapchainImages[i].type = XR_TYPE_SWAPCHAIN_IMAGE_VULKAN2_KHR;
+
+    result = renderer->xr->xrEnumerateSwapchainImages(*swapchain, swapchainImageCount, &swapchainImageCount, (XrSwapchainImageBaseHeader *)swapchainImages);
+    if (result != XR_SUCCESS) {
+        SDL_free(swapchainImages);
+        return result;
+    }
+
+    VulkanTextureContainer **textureContainers = (VulkanTextureContainer **)SDL_calloc(swapchainImageCount, sizeof(VulkanTextureContainer *));
+
+    for (Uint32 idx = 0; idx < swapchainImageCount; idx++) {
+        VkImage vkImage = swapchainImages[idx].image;
+
+        VulkanTexture *texture = SDL_calloc(1, sizeof(VulkanTexture));
+
+        texture->swizzle = SwizzleForSDLFormat(format);
+        texture->depth = 1;
+        texture->usage = SDL_GPU_TEXTUREUSAGE_COLOR_TARGET;
+        SDL_SetAtomicInt(&texture->referenceCount, 0);
+        texture->image = vkImage;
+        texture->externallyManaged = true;
+        texture->aspectFlags = VK_IMAGE_ASPECT_COLOR_BIT;
+
+        texture->subresourceCount = createInfo.arraySize * createInfo.mipCount;
+        texture->subresources = SDL_calloc(
+            texture->subresourceCount,
+            sizeof(VulkanTextureSubresource));
+
+        for (i = 0; i < createInfo.arraySize; i += 1) {
+            for (j = 0; j < createInfo.mipCount; j += 1) {
+                Uint32 subresourceIndex = VULKAN_INTERNAL_GetTextureSubresourceIndex(
+                    j,
+                    i,
+                    createInfo.mipCount);
+
+                if (createInfo.usageFlags & XR_SWAPCHAIN_USAGE_COLOR_ATTACHMENT_BIT) {
+                    texture->subresources[subresourceIndex].renderTargetViews = SDL_malloc(sizeof(VkImageView));
+
+                    if (!VULKAN_INTERNAL_CreateRenderTargetView(
+                            renderer,
+                            texture,
+                            i,
+                            j,
+                            SDLToVK_TextureFormat[format],
+                            texture->swizzle,
+                            &texture->subresources[subresourceIndex].renderTargetViews[0])) {
+                        VULKAN_INTERNAL_DestroyTexture(renderer, texture);
+                        SDL_SetError("Failed to create render target view");
+                        return XR_ERROR_RUNTIME_FAILURE;
+                    }
+                }
+
+                texture->subresources[subresourceIndex].parent = texture;
+                texture->subresources[subresourceIndex].layer = i;
+                texture->subresources[subresourceIndex].level = j;
+            }
+        }
+
+        // Transition to the default barrier state
+        VulkanCommandBuffer *barrierCommandBuffer = (VulkanCommandBuffer *)VULKAN_AcquireCommandBuffer((SDL_GPURenderer *)renderer);
+        VULKAN_INTERNAL_TextureTransitionToDefaultUsage(
+            renderer,
+            barrierCommandBuffer,
+            VULKAN_TEXTURE_USAGE_MODE_UNINITIALIZED,
+            texture);
+        VULKAN_INTERNAL_TrackTexture(barrierCommandBuffer, texture);
+        VULKAN_Submit((SDL_GPUCommandBuffer *)barrierCommandBuffer);
+
+        textureContainers[idx] = SDL_malloc(sizeof(VulkanTextureContainer));
+        VulkanTextureContainer *container = textureContainers[idx];
+        SDL_zero(container->header.info);
+        container->header.info.width = createInfo.width;
+        container->header.info.height = createInfo.height;
+        container->header.info.format = format;
+        container->header.info.layer_count_or_depth = createInfo.arraySize;
+        container->header.info.num_levels = createInfo.mipCount;
+        container->header.info.sample_count = SDL_GPU_SAMPLECOUNT_1;
+        container->header.info.usage = SDL_GPU_TEXTUREUSAGE_COLOR_TARGET;
+
+        container->externallyManaged = true;
+        container->canBeCycled = false;
+        container->activeTexture = texture;
+        container->textureCapacity = 1;
+        container->textureCount = 1;
+        container->textures = SDL_malloc(
+            container->textureCapacity * sizeof(VulkanTexture *));
+        container->textures[0] = container->activeTexture;
+        container->debugName = NULL;
+    }
+
+    *textures = (SDL_GPUTexture **)textureContainers;
+
+    SDL_free(swapchainImages);
+    return XR_SUCCESS;
+#else
+    SDL_SetError("SDL not built with OpenXR support");
+    return XR_ERROR_FUNCTION_UNSUPPORTED;
+#endif
+}
+
+static XrResult VULKAN_CreateXRSession(
+    SDL_GPURenderer *driverData,
+    const XrSessionCreateInfo *createinfo,
+    XrSession *session)
+{
+#ifdef HAVE_GPU_OPENXR
+    VulkanRenderer *renderer = (VulkanRenderer *)driverData;
+
+    // Copy out the existing next ptr so that we can append it to the end of the chain we create
+    const void *XR_MAY_ALIAS currentNextPtr = createinfo->next;
+
+    // KHR_vulkan_enable and KHR_vulkan_enable2 share this structure, so we don't need to change any logic here to handle both
+    XrGraphicsBindingVulkanKHR graphicsBinding;
+    SDL_zero(graphicsBinding);
+    graphicsBinding.type = XR_TYPE_GRAPHICS_BINDING_VULKAN_KHR;
+    graphicsBinding.instance = renderer->instance;
+    graphicsBinding.physicalDevice = renderer->physicalDevice;
+    graphicsBinding.device = renderer->logicalDevice;
+    graphicsBinding.queueFamilyIndex = renderer->queueFamilyIndex;
+    graphicsBinding.queueIndex = 0; // we only ever have one queue, so hardcode queue index 0
+    graphicsBinding.next = currentNextPtr;
+
+    XrSessionCreateInfo sessionCreateInfo = *createinfo;
+    sessionCreateInfo.systemId = renderer->xrSystemId;
+    sessionCreateInfo.next = &graphicsBinding;
+
+    return renderer->xr->xrCreateSession(renderer->xrInstance, &sessionCreateInfo, session);
+#else
+    SDL_SetError("SDL not built with OpenXR support");
+    return XR_ERROR_FUNCTION_UNSUPPORTED;
+#endif
 }
 
 static SDL_GPUDevice *VULKAN_CreateDevice(bool debugMode, bool preferLowPower, SDL_PropertiesID props)
@@ -12793,9 +14135,83 @@ static SDL_GPUDevice *VULKAN_CreateDevice(bool debugMode, bool preferLowPower, S
     renderer->debugMode = debugMode;
     renderer->preferLowPower = preferLowPower;
     renderer->allowedFramesInFlight = 2;
+    renderer->minimumVkVersion = VK_API_VERSION_1_0;
+
+#ifdef HAVE_GPU_OPENXR
+    bool xr = SDL_GetBooleanProperty(props, SDL_PROP_GPU_DEVICE_CREATE_XR_ENABLE_BOOLEAN, false);
+    XrInstance *xrInstance = SDL_GetPointerProperty(props, SDL_PROP_GPU_DEVICE_CREATE_XR_INSTANCE_POINTER, NULL);
+    XrSystemId *xrSystemId = SDL_GetPointerProperty(props, SDL_PROP_GPU_DEVICE_CREATE_XR_SYSTEM_ID_POINTER, NULL);
+
+    if (xr) {
+        XrExtensionProperties gpuExtension;
+
+        if (!xrInstance) {
+            SDL_SetError("You must specify an out pointer for the OpenXR instance");
+            SDL_free(renderer);
+            SDL_Vulkan_UnloadLibrary();
+            return NULL;
+        }
+
+        if (!xrSystemId) {
+            SDL_SetError("You must specify an out pointer for the OpenXR system ID");
+            SDL_free(renderer);
+            SDL_Vulkan_UnloadLibrary();
+            return NULL;
+        }
+
+        if (!SDL_OpenXR_LoadLibrary()) {
+            SDL_assert(!"This should have failed in PrepareDevice first!");
+            SDL_free(renderer);
+            SDL_Vulkan_UnloadLibrary();
+            return NULL;
+        }
+
+        if (!VULKAN_INTERNAL_SearchForOpenXrGpuExtension(&gpuExtension)) {
+            SDL_LogDebug(SDL_LOG_CATEGORY_GPU, "Failed to find a compatible OpenXR vulkan extension");
+            SDL_OpenXR_UnloadLibrary();
+            SDL_free(renderer);
+            SDL_Vulkan_UnloadLibrary();
+            return NULL;
+        }
+
+        if (!SDL_OPENXR_INTERNAL_GPUInitOpenXR(debugMode, gpuExtension, props, xrInstance, xrSystemId, &renderer->xr)) {
+            SDL_LogDebug(SDL_LOG_CATEGORY_GPU, "Failed to init OpenXR");
+            SDL_OpenXR_UnloadLibrary();
+            SDL_free(renderer);
+            SDL_Vulkan_UnloadLibrary();
+            return NULL;
+        }
+
+        renderer->xrInstance = *xrInstance;
+        renderer->xrSystemId = *xrSystemId;
+
+        XrVersion minimumVulkanApiVersion;
+        if (VULKAN_INTERNAL_GetXrMinimumVulkanApiVersion(&minimumVulkanApiVersion, *xrInstance, *xrSystemId) != XR_SUCCESS) {
+            SDL_LogDebug(SDL_LOG_CATEGORY_GPU, "Failed to get OpenXR graphics requirements");
+            renderer->xr->xrDestroyInstance(*xrInstance);
+            SDL_OpenXR_UnloadLibrary();
+            SDL_free(renderer->xr);
+            SDL_free(renderer);
+            SDL_Vulkan_UnloadLibrary();
+            return NULL;
+        }
+
+        renderer->minimumVkVersion = VK_MAKE_VERSION(
+            XR_VERSION_MAJOR(minimumVulkanApiVersion),
+            XR_VERSION_MINOR(minimumVulkanApiVersion),
+            XR_VERSION_PATCH(minimumVulkanApiVersion));
+    }
+#endif // HAVE_GPU_OPENXR
 
     if (!VULKAN_INTERNAL_PrepareVulkan(renderer, &features, props)) {
         SET_STRING_ERROR("Failed to initialize Vulkan!");
+#ifdef HAVE_GPU_OPENXR
+        if (xr) {
+            renderer->xr->xrDestroyInstance(*xrInstance);
+            SDL_OpenXR_UnloadLibrary();
+            SDL_free(renderer->xr);
+        }
+#endif // HAVE_GPU_OPENXR
         SDL_free(renderer);
         SDL_Vulkan_UnloadLibrary();
         return NULL;

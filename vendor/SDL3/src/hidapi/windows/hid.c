@@ -45,7 +45,7 @@ typedef LONG NTSTATUS;
 #define _WIN32_WINNT_WIN8 0x0602
 #endif
 
-#ifdef __CYGWIN__
+#if defined(__CYGWIN__) && !defined(HIDAPI_USING_SDL_RUNTIME)
 #include <ntdef.h>
 #include <wctype.h>
 #define _wcsdup wcsdup
@@ -146,7 +146,7 @@ static int lookup_functions(void)
 		goto err;
 	}
 
-#define RESOLVE(lib_handle, x) x = (x##_)GetProcAddress(lib_handle, #x); if (!x) goto err;
+#define RESOLVE(lib_handle, x) x = (x##_)GetProcAddress(lib_handle, #x); if (!x) goto err
 
 	RESOLVE(hid_lib_handle, HidD_GetHidGuid);
 	RESOLVE(hid_lib_handle, HidD_GetAttributes);
@@ -489,7 +489,7 @@ static void hid_internal_towupper(wchar_t* string)
 	for (wchar_t* p = string; *p; ++p) *p = towupper(*p);
 }
 
-static int hid_internal_extract_int_token_value(wchar_t* string, const wchar_t* token)
+static int hid_internal_extract_int_token_value(const wchar_t* string, const wchar_t* token)
 {
 	int token_value;
 	wchar_t* startptr, * endptr;
@@ -931,6 +931,10 @@ static struct hid_device_info *hid_internal_get_device_info(const wchar_t *path,
 		break;
 
 	case HID_API_BUS_UNKNOWN:
+		/* Wine older than 11.16 doesn't provide USB bus info, but has the interface number in the path */
+		dev->interface_number = hid_internal_extract_int_token_value(path, L"&MI_");
+		break;
+
 	case HID_API_BUS_SPI:
 	case HID_API_BUS_I2C:
 		/* shut down -Wswitch */

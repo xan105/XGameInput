@@ -29,13 +29,11 @@
 
 #define HAVE_ALLOCA_H 1
 #define HAVE_FLOAT_H 1
-#define HAVE_INTTYPES_H 1
 #define HAVE_LIMITS_H 1
 #define HAVE_MATH_H 1
 #define HAVE_SIGNAL_H 1
 #define HAVE_STDARG_H 1
 #define HAVE_STDDEF_H 1
-#define HAVE_STDINT_H 1
 #define HAVE_STDIO_H 1
 #define HAVE_STDLIB_H 1
 #define HAVE_STRING_H 1
@@ -225,5 +223,8 @@
 
 /* Enable tray subsystem */
 #define SDL_TRAY_DUMMY 1
+
+/* Disable ARM SVE2 intrinsics until we confirm they're available on all Apple mobile and TV hardware */
+#define SDL_DISABLE_SVE2 1
 
 #endif /* SDL_build_config_ios_h_ */

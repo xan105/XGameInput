@@ -61,7 +61,7 @@ static SDL_VideoDevice *Cocoa_CreateDevice(void)
         SDL_CocoaVideoData *data;
 
         if (![NSThread isMainThread]) {
-            return NULL;  // this doesn't SDL_SetError() because SDL_VideoInit is just going to overwrite it.
+            return NULL;  // this doesn't SDL_SetError() because SDL_InitVideo is just going to overwrite it.
         }
 
         Cocoa_RegisterApp();
@@ -101,6 +101,7 @@ static SDL_VideoDevice *Cocoa_CreateDevice(void)
         device->SetWindowMaximumSize = Cocoa_SetWindowMaximumSize;
         device->SetWindowAspectRatio = Cocoa_SetWindowAspectRatio;
         device->SetWindowOpacity = Cocoa_SetWindowOpacity;
+        device->SetWindowMousePassthrough = Cocoa_SetWindowMousePassthrough;
         device->GetWindowSizeInPixels = Cocoa_GetWindowSizeInPixels;
         device->ShowWindow = Cocoa_ShowWindow;
         device->HideWindow = Cocoa_HideWindow;
@@ -209,10 +210,14 @@ static bool Cocoa_VideoInit(SDL_VideoDevice *_this)
             return false;
         }
 
-        // Assume we have a mouse and keyboard
-        // We could use GCMouse and GCKeyboard if we needed to, as is done in SDL_uikitevents.m
+        // Initialize GCMouse for raw input on macOS 11.0+
+        Cocoa_InitGCMouse();
+
+        // Add default keyboard and mouse if GCMouse didn't provide any
         SDL_AddKeyboard(SDL_DEFAULT_KEYBOARD_ID, NULL);
-        SDL_AddMouse(SDL_DEFAULT_MOUSE_ID, NULL);
+        if (!Cocoa_HasGCMouse()) {
+            SDL_AddMouse(SDL_DEFAULT_MOUSE_ID, NULL);
+        }
 
         data.allow_spaces = SDL_GetHintBoolean(SDL_HINT_VIDEO_MAC_FULLSCREEN_SPACES, true);
         data.trackpad_is_touch_only = SDL_GetHintBoolean(SDL_HINT_TRACKPAD_IS_TOUCH_ONLY, false);
@@ -241,6 +246,7 @@ void Cocoa_VideoQuit(SDL_VideoDevice *_this)
 
         Cocoa_QuitModes(_this);
         Cocoa_QuitKeyboard(_this);
+        Cocoa_QuitGCMouse();
         Cocoa_QuitMouse(_this);
         Cocoa_QuitPen(_this);
         SDL_DestroyMutex(data.swaplock);
@@ -259,60 +265,6 @@ SDL_SystemTheme Cocoa_GetSystemTheme(void)
         }
     }
     return SDL_SYSTEM_THEME_LIGHT;
-}
-
-// This function assumes that it's called from within an autorelease pool
-NSImage *Cocoa_CreateImage(SDL_Surface *surface)
-{
-    NSImage *img;
-
-    img = [[NSImage alloc] initWithSize:NSMakeSize(surface->w, surface->h)];
-    if (img == nil) {
-        return nil;
-    }
-
-    SDL_Surface **images = SDL_GetSurfaceImages(surface, NULL);
-    if (!images) {
-        return nil;
-    }
-
-    for (int i = 0; images[i]; ++i) {
-        SDL_Surface *converted = SDL_ConvertSurface(images[i], SDL_PIXELFORMAT_RGBA32);
-        if (!converted) {
-            SDL_free(images);
-            return nil;
-        }
-
-        // Premultiply the alpha channel
-        SDL_PremultiplySurfaceAlpha(converted, false);
-
-        NSBitmapImageRep *imgrep = [[NSBitmapImageRep alloc] initWithBitmapDataPlanes:NULL
-                                                                           pixelsWide:converted->w
-                                                                           pixelsHigh:converted->h
-                                                                        bitsPerSample:8
-                                                                      samplesPerPixel:4
-                                                                             hasAlpha:YES
-                                                                             isPlanar:NO
-                                                                       colorSpaceName:NSDeviceRGBColorSpace
-                                                                          bytesPerRow:converted->pitch
-                                                                         bitsPerPixel:SDL_BITSPERPIXEL(converted->format)];
-        if (imgrep == nil) {
-            SDL_free(images);
-            SDL_DestroySurface(converted);
-            return nil;
-        }
-
-        // Copy the pixels
-        Uint8 *pixels = [imgrep bitmapData];
-        SDL_memcpy(pixels, converted->pixels, (size_t)converted->h * converted->pitch);
-        SDL_DestroySurface(converted);
-
-        // Add the image representation
-        [img addRepresentation:imgrep];
-    }
-    SDL_free(images);
-
-    return img;
 }
 
 /*

@@ -371,20 +371,28 @@ char **SDL_InternalGlobDirectory(const char *path, const char *pattern, SDL_Glob
         return NULL;
     }
 
-    // if path ends with any slash, chop them off, so we don't confuse the pattern matcher later.
     char *pathcpy = NULL;
     size_t pathlen = SDL_strlen(path);
-    if ((pathlen > 1) && ((path[pathlen-1] == '/') || (path[pathlen-1] == '\\'))) {
-        pathcpy = SDL_strdup(path);
-        if (!pathcpy) {
-            return NULL;
+
+    // if path ends with any slash, chop them off, so we don't confuse the pattern matcher later.
+    #if defined(SDL_PLATFORM_ANDROID) || defined(SDL_PLATFORM_OPENHARMONY)
+    if (SDL_strcmp(path, "assets://") == 0) {  // don't chop '//' off this if we're looking for the root of the asset tree.
+        pathlen--;  // we'll add a 1 again later.
+    } else
+    #endif
+    {
+        if ((pathlen > 1) && ((path[pathlen-1] == '/') || (path[pathlen-1] == '\\'))) {
+            pathcpy = SDL_strdup(path);
+            if (!pathcpy) {
+                return NULL;
+            }
+            char *ptr = &pathcpy[pathlen-1];
+            while ((ptr > pathcpy) && ((*ptr == '/') || (*ptr == '\\'))) {
+                *(ptr--) = '\0';
+                --pathlen;
+            }
+            path = pathcpy;
         }
-        char *ptr = &pathcpy[pathlen-1];
-        while ((ptr > pathcpy) && ((*ptr == '/') || (*ptr == '\\'))) {
-            *(ptr--) = '\0';
-            --pathlen;
-        }
-        path = pathcpy;
     }
 
     if (!pattern) {
@@ -532,6 +540,23 @@ char *SDL_GetPrefPath(const char *org, const char *app)
     }
 
     return SDL_SYS_GetPrefPath(org, app);
+}
+
+char *SDL_GetCachePath(const char *org, const char *app)
+{
+    CHECK_PARAM(!app) {
+        SDL_InvalidParamError("app");
+        return NULL;
+    }
+    CHECK_PARAM(!org) {
+        SDL_InvalidParamError("org");
+        return NULL;
+    }
+    CHECK_PARAM(!*org) {
+        SDL_InvalidParamError("org");
+        return NULL;
+    }
+    return SDL_SYS_GetCachePath(org, app);
 }
 
 char *SDL_GetCurrentDirectory(void)

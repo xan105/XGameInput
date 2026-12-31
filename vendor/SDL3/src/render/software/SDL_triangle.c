@@ -299,7 +299,7 @@ bool SDL_SW_FillTriangle(SDL_Surface *dst, SDL_Point *d0, SDL_Point *d1, SDL_Poi
         }
 
         // Use an intermediate surface
-        tmp = SDL_CreateSurface(dstrect.w, dstrect.h, format);
+        tmp = SDL_CreateSurfaceZeroed(dstrect.w, dstrect.h, format);
         if (!tmp) {
             result = false;
             goto end;
@@ -330,12 +330,12 @@ bool SDL_SW_FillTriangle(SDL_Surface *dst, SDL_Point *d0, SDL_Point *d1, SDL_Poi
 
     {
         int val;
-        PRECOMP(d2d1_y, d1->y - d2->y)
-        PRECOMP(d0d2_y, d2->y - d0->y)
-        PRECOMP(d1d0_y, d0->y - d1->y)
-        PRECOMP(d1d2_x, d2->x - d1->x)
-        PRECOMP(d2d0_x, d0->x - d2->x)
-        PRECOMP(d0d1_x, d1->x - d0->x)
+        PRECOMP(d2d1_y, d1->y - d2->y);
+        PRECOMP(d0d2_y, d2->y - d0->y);
+        PRECOMP(d1d0_y, d0->y - d1->y);
+        PRECOMP(d1d2_x, d2->x - d1->x);
+        PRECOMP(d2d0_x, d0->x - d2->x);
+        PRECOMP(d0d1_x, d1->x - d0->x);
     }
 
     // Starting point for rendering, at the middle of a pixel
@@ -572,12 +572,12 @@ bool SDL_SW_BlitTriangle(
 
     {
         int val;
-        PRECOMP(d2d1_y, d1->y - d2->y)
-        PRECOMP(d0d2_y, d2->y - d0->y)
-        PRECOMP(d1d0_y, d0->y - d1->y)
-        PRECOMP(d1d2_x, d2->x - d1->x)
-        PRECOMP(d2d0_x, d0->x - d2->x)
-        PRECOMP(d0d1_x, d1->x - d0->x)
+        PRECOMP(d2d1_y, d1->y - d2->y);
+        PRECOMP(d0d2_y, d2->y - d0->y);
+        PRECOMP(d1d0_y, d0->y - d1->y);
+        PRECOMP(d1d2_x, d2->x - d1->x);
+        PRECOMP(d2d0_x, d0->x - d2->x);
+        PRECOMP(d0d1_x, d1->x - d0->x);
     }
 
     s2s0_x = s0->x - s2->x;
@@ -828,7 +828,7 @@ static void SDL_BlitTriangle_Slow(SDL_BlitInfo *info,
                 continue;
             }
         }
-        if ((flags & (SDL_COPY_BLEND | SDL_COPY_ADD | SDL_COPY_MOD | SDL_COPY_MUL))) {
+        if (flags & SDL_COPY_BLEND_MASK) {
             if (FORMAT_HAS_ALPHA(dstfmt_val)) {
                 DISEMBLE_RGBA(dst, dstbpp, dst_fmt, dstpixel, dstR, dstG, dstB, dstA);
             } else if (FORMAT_HAS_NO_ALPHA(dstfmt_val)) {
@@ -868,7 +868,7 @@ static void SDL_BlitTriangle_Slow(SDL_BlitInfo *info,
                 srcB = (srcB * srcA) / 255;
             }
         }
-        switch (flags & (SDL_COPY_BLEND | SDL_COPY_ADD | SDL_COPY_MOD | SDL_COPY_MUL)) {
+        switch (flags & SDL_COPY_BLEND_MASK) {
         case 0:
             dstR = srcR;
             dstG = srcG;
@@ -881,7 +881,26 @@ static void SDL_BlitTriangle_Slow(SDL_BlitInfo *info,
             dstB = srcB + ((255 - srcA) * dstB) / 255;
             dstA = srcA + ((255 - srcA) * dstA) / 255;
             break;
+        case SDL_COPY_BLEND_PREMULTIPLIED:
+            dstR = srcR + ((255 - srcA) * dstR) / 255;
+            if (dstR > 255) {
+                dstR = 255;
+            }
+            dstG = srcG + ((255 - srcA) * dstG) / 255;
+            if (dstG > 255) {
+                dstG = 255;
+            }
+            dstB = srcB + ((255 - srcA) * dstB) / 255;
+            if (dstB > 255) {
+                dstB = 255;
+            }
+            dstA = srcA + ((255 - srcA) * dstA) / 255;
+            if (dstA > 255) {
+                dstA = 255;
+            }
+            break;
         case SDL_COPY_ADD:
+        case SDL_COPY_ADD_PREMULTIPLIED:
             dstR = srcR + dstR;
             if (dstR > 255) {
                 dstR = 255;

@@ -142,9 +142,10 @@ endmacro()
 macro(CheckPipewire)
   if(SDL_PIPEWIRE)
     set(PipeWire_PKG_CONFIG_SPEC libpipewire-0.3>=0.3.44)
-    set(PC_PIPEWIRE_FOUND FALSE)
     if(PKG_CONFIG_FOUND)
       pkg_check_modules(PC_PIPEWIRE IMPORTED_TARGET ${PipeWire_PKG_CONFIG_SPEC})
+    else()
+      set(PC_PIPEWIRE_FOUND FALSE)
     endif()
     if(PC_PIPEWIRE_FOUND)
       set(HAVE_PIPEWIRE TRUE)
@@ -165,8 +166,8 @@ macro(CheckPipewire)
         sdl_link_dependency(pipewire LIBS PkgConfig::PC_PIPEWIRE PKG_CONFIG_PREFIX PC_PIPEWIRE PKG_CONFIG_SPECS ${PipeWire_PKG_CONFIG_SPEC})
       endif()
       set(HAVE_SDL_AUDIO TRUE)
-      endif()
     endif()
+  endif()
 endmacro()
 
 # Requires:
@@ -177,9 +178,10 @@ endmacro()
 macro(CheckPulseAudio)
   if(SDL_PULSEAUDIO)
     set(PulseAudio_PKG_CONFIG_SPEC "libpulse>=0.9.15")
-    set(PC_PULSEAUDIO_FOUND FALSE)
     if(PKG_CONFIG_FOUND)
       pkg_check_modules(PC_PULSEAUDIO IMPORTED_TARGET ${PulseAudio_PKG_CONFIG_SPEC})
+    else()
+      set(PC_PULSEAUDIO_FOUND FALSE)
     endif()
     if(PC_PULSEAUDIO_FOUND)
       set(HAVE_PULSEAUDIO TRUE)
@@ -209,9 +211,10 @@ endmacro()
 macro(CheckJACK)
   if(SDL_JACK)
     set(Jack_PKG_CONFIG_SPEC jack)
-    set(PC_JACK_FOUND FALSE)
     if(PKG_CONFIG_FOUND)
       pkg_check_modules(PC_JACK IMPORTED_TARGET ${Jack_PKG_CONFIG_SPEC})
+    else()
+      set(PC_JACK_FOUND FALSE)
     endif()
     if(PC_JACK_FOUND)
       set(HAVE_JACK TRUE)
@@ -241,9 +244,10 @@ endmacro()
 macro(CheckSNDIO)
   if(SDL_SNDIO)
     set(SndIO_PKG_CONFIG_SPEC sndio)
-    set(PC_SNDIO_FOUND FALSE)
     if(PKG_CONFIG_FOUND)
       pkg_check_modules(PC_SNDIO IMPORTED_TARGET ${SndIO_PKG_CONFIG_SPEC})
+    else()
+      set(PC_SNDIO_FOUND FALSE)
     endif()
     if(PC_SNDIO_FOUND)
       set(HAVE_SNDIO TRUE)
@@ -566,9 +570,10 @@ endmacro()
 macro(CheckFribidi)
   if(SDL_FRIBIDI)
     set(FRIBIDI_PKG_CONFIG_SPEC fribidi)
-    set(PC_FRIBIDI_FOUND FALSE)
     if(PKG_CONFIG_FOUND)
       pkg_check_modules(PC_FRIBIDI IMPORTED_TARGET ${FRIBIDI_PKG_CONFIG_SPEC})
+    else()
+      set(PC_FRIBIDI_FOUND FALSE)
     endif()
     if(PC_FRIBIDI_FOUND)
       set(HAVE_FRIBIDI TRUE)
@@ -591,9 +596,10 @@ endmacro()
 macro(CheckLibThai)
   if(SDL_LIBTHAI)
     set(LIBTHAI_PKG_CONFIG_SPEC libthai)
-    set(PC_LIBTHAI_FOUND FALSE)
     if(PKG_CONFIG_FOUND)
       pkg_check_modules(PC_LIBTHAI IMPORTED_TARGET ${LIBTHAI_PKG_CONFIG_SPEC})
+    else()
+      set(PC_LIBTHAI_FOUND FALSE)
     endif()
     if(PC_LIBTHAI_FOUND)
       set(HAVE_LIBTHAI TRUE)
@@ -614,38 +620,38 @@ macro(CheckLibThai)
 endmacro()
 
 macro(WaylandProtocolGen _SCANNER _CODE_MODE _XML _PROTL)
-    set(_WAYLAND_PROT_C_CODE "${CMAKE_CURRENT_BINARY_DIR}/wayland-generated-protocols/${_PROTL}-protocol.c")
-    set(_WAYLAND_PROT_H_CODE "${CMAKE_CURRENT_BINARY_DIR}/wayland-generated-protocols/${_PROTL}-client-protocol.h")
+  set(_WAYLAND_PROT_C_CODE "${CMAKE_CURRENT_BINARY_DIR}/wayland-generated-protocols/${_PROTL}-protocol.c")
+  set(_WAYLAND_PROT_H_CODE "${CMAKE_CURRENT_BINARY_DIR}/wayland-generated-protocols/${_PROTL}-client-protocol.h")
 
-    add_custom_command(
+  add_custom_command(
         OUTPUT "${_WAYLAND_PROT_H_CODE}"
         DEPENDS "${_XML}"
         COMMAND "${_SCANNER}"
         ARGS client-header "${_XML}" "${_WAYLAND_PROT_H_CODE}"
     )
 
-    add_custom_command(
+  add_custom_command(
         OUTPUT "${_WAYLAND_PROT_C_CODE}"
         DEPENDS "${_WAYLAND_PROT_H_CODE}"
         COMMAND "${_SCANNER}"
         ARGS "${_CODE_MODE}" "${_XML}" "${_WAYLAND_PROT_C_CODE}"
     )
 
-    sdl_sources("${_WAYLAND_PROT_C_CODE}")
+  sdl_sources("${_WAYLAND_PROT_C_CODE}")
 endmacro()
 
 # Requires:
-# - EGL
 # - PkgCheckModules
 # Optional:
 # - SDL_WAYLAND_SHARED opt
 # - HAVE_SDL_LOADSO opt
 macro(CheckWayland)
   if(SDL_WAYLAND)
-    set(WAYLAND_PKG_CONFIG_SPEC "wayland-client>=1.18" wayland-egl wayland-cursor egl "xkbcommon>=0.5.0")
-    set(PC_WAYLAND_FOUND FALSE)
+    set(WAYLAND_PKG_CONFIG_SPEC "wayland-client>=1.18" wayland-egl wayland-cursor "xkbcommon>=0.5.0")
     if(PKG_CONFIG_FOUND)
       pkg_check_modules(PC_WAYLAND IMPORTED_TARGET ${WAYLAND_PKG_CONFIG_SPEC})
+    else()
+      set(PC_WAYLAND_CLIENT_FOUND FALSE)
     endif()
     find_program(WAYLAND_SCANNER NAMES wayland-scanner)
 
@@ -670,6 +676,12 @@ macro(CheckWayland)
           endif()
         endif()
       endif()
+    endif()
+
+    # OpenGL presentation on Wayland requires EGL.
+    if ((HAVE_OPENGL OR HAVE_OPENGLES) AND NOT HAVE_OPENGL_EGL)
+      message(STATUS "EGL not found and is required for OpenGL presentation on Wayland; disabling")
+      set(WAYLAND_FOUND FALSE)
     endif()
 
     if(WAYLAND_FOUND)
@@ -812,21 +824,6 @@ macro(CheckVivante)
   endif()
 endmacro()
 
-# Requires:
-# - n/a
-macro(CheckOpenVR)
-  if(SDL_OPENVR)
-    set(HAVE_OPENVR TRUE)
-    set(HAVE_OPENVR_VIDEO TRUE)
-
-    sdl_glob_sources("${SDL3_SOURCE_DIR}/src/video/openvr/*.c")
-    set(SDL_VIDEO_DRIVER_OPENVR 1)
-    if(NOT WINDOWS)
-      sdl_link_dependency(egl LIBS EGL)
-    endif()
-  endif()
-endmacro()
-
 # Requires
 # - N/A
 macro(FindOpenGLHeaders)
@@ -916,6 +913,7 @@ macro(CheckOpenGLES)
     if(HAVE_OPENGLES_V1)
       set(HAVE_OPENGLES TRUE)
       set(SDL_VIDEO_OPENGL_ES 1)
+      set(SDL_VIDEO_RENDER_OGL_ES 1)
     endif()
     if(HAVE_OPENGLES_V2)
       set(HAVE_OPENGLES TRUE)
@@ -932,6 +930,61 @@ macro(CheckVulkan)
     if(SDL_RENDER_VULKAN)
       set(SDL_VIDEO_RENDER_VULKAN 1)
       set(HAVE_RENDER_VULKAN TRUE)
+    endif()
+  endif()
+endmacro()
+
+macro(CheckWebGPU)
+  set(HAVE_WEBGPU FALSE)
+  if(SDL_WEBGPU)
+    if(SDL_WEBGPU_EMSCRIPTEN)
+      message(STATUS "Using Emdawnwebgpu (remote) as WebGPU implementation")
+      # NOTE: Since the Emdawnwebgpu port is the official Emscripten provided
+      # way to link WebGPU, I thought it would be okay to just have SDL do it.
+      # There's an option to disable this, and since the port is just a python script
+      # we could use our own if supply-chain attacks are an issue.
+      # (Although, if somebody's breached the Emscripten repo there's probably bigger issues.)
+      # https://github.com/emscripten-core/emscripten/blob/main/tools/ports/emdawnwebgpu.py
+      sdl_compile_options(PRIVATE "--use-port=emdawnwebgpu")
+      sdl_link_dependency(sdlgpu-emdawnwebgpu LINK_OPTIONS "--use-port=emdawnwebgpu")
+      set(SDL_LINKER_LANGUAGE_CXX TRUE)
+      set(HAVE_WEBGPU_EMSCRIPTEN TRUE)
+      set(HAVE_WEBGPU TRUE)
+    else()
+      check_language(CXX)
+      find_package(Dawn QUIET)
+      if(CMAKE_CXX_COMPILER AND Dawn_FOUND)
+        find_package(Threads)
+        set(HAVE_WEBGPU TRUE)
+        sdl_link_dependency(sdlgpu-dawn-threads CMAKE_MODULE Threads)
+        sdl_link_dependency(sdlgpu-dawn LIBS dawn::webgpu_dawn CMAKE_MODULE Dawn LANGUAGES CXX)
+        message("-- Using Dawn as WebGPU implementation")
+      endif()
+    endif()
+    if(HAVE_WEBGPU)
+      set(SDL_VIDEO_WEBGPU 1)
+
+      # Dawn's a C++ library, so we'll have to enable C++
+      enable_language(CXX)
+
+      # Dawn includes
+      if(HAVE_WAYLAND)
+        sdl_sources("${SDL3_SOURCE_DIR}/src/video/wayland/SDL_waylandwgpu_dawn.cpp")
+      endif()
+
+      if(HAVE_X11)
+        sdl_sources("${SDL3_SOURCE_DIR}/src/video/x11/SDL_x11wgpu_dawn.cpp")
+      endif()
+
+      if(WINDOWS)
+        sdl_sources("${SDL3_SOURCE_DIR}/src/video/windows/SDL_windowswgpu_dawn.cpp")
+      endif()
+
+      if(EMSCRIPTEN)
+        sdl_sources("${SDL3_SOURCE_DIR}/src/video/emscripten/SDL_emscriptenwgpu_dawn.cpp")
+      endif()
+
+      set(WEBGPU_STATIC 1)
     endif()
   endif()
 endmacro()
@@ -1061,17 +1114,40 @@ macro(CheckPTHREAD)
           check_c_source_compiles("
               #include <pthread.h>
               #include <semaphore.h>
+              #include <time.h>
               int main(int argc, char **argv) {
-                  sem_timedwait(NULL, NULL);
+                  sem_clockwait(NULL, CLOCK_MONOTONIC, NULL);
                   return 0;
-              }" COMPILER_HAS_SEM_TIMEDWAIT)
-          set(HAVE_SEM_TIMEDWAIT ${COMPILER_HAS_SEM_TIMEDWAIT})
+              }" COMPILER_HAS_SEM_CLOCKWAIT)
+          set(HAVE_SEM_CLOCKWAIT ${COMPILER_HAS_SEM_CLOCKWAIT})
+          if (NOT HAVE_SEM_CLOCKWAIT)
+            check_c_source_compiles("
+                #include <pthread.h>
+                #include <semaphore.h>
+                #include <time.h>
+                int main(int argc, char **argv) {
+                    sem_clockwait_np(NULL, CLOCK_MONOTONIC, 0, NULL, NULL);
+                    return 0;
+                }" COMPILER_HAS_SEM_CLOCKWAIT_NP)
+            set(HAVE_SEM_CLOCKWAIT_NP ${COMPILER_HAS_SEM_CLOCKWAIT_NP})
+            if (NOT HAVE_SEM_CLOCKWAIT_NP)
+                check_c_source_compiles("
+                    #include <pthread.h>
+                    #include <semaphore.h>
+                    int main(int argc, char **argv) {
+                        sem_timedwait(NULL, NULL);
+                        return 0;
+                    }" COMPILER_HAS_SEM_TIMEDWAIT)
+                set(HAVE_SEM_TIMEDWAIT ${COMPILER_HAS_SEM_TIMEDWAIT})
+            endif ()
+          endif ()
         endif()
       endif()
 
       check_include_file(pthread.h HAVE_PTHREAD_H)
       check_include_file(pthread_np.h HAVE_PTHREAD_NP_H)
       if (HAVE_PTHREAD_H)
+        check_symbol_exists(pthread_condattr_setclock "pthread.h" HAVE_PTHREAD_CONDATTR_SETCLOCK)
         check_c_source_compiles("
             #include <pthread.h>
             int main(int argc, char **argv) {
@@ -1315,8 +1391,6 @@ macro(CheckRPI)
 
     set(original_PKG_CONFIG_PATH $ENV{PKG_CONFIG_PATH})
     set(ENV{PKG_CONFIG_PATH} "${original_PKG_CONFIG_PATH}:/opt/vc/lib/pkgconfig")
-    set(PC_BCM_HOST_FOUND FALSE)
-    set(PC_BRCMEGL_FOUND FALSE)
     if(PKG_CONFIG_FOUND)
       pkg_check_modules(PC_BCM_HOST IMPORTED_TARGET QUIET ${BCM_HOST_PKG_CONFIG_SPEC})
       pkg_check_modules(PC_BRCMEGL IMPORTED_TARGET QUIET ${BRCMEGL_PKG_CONFIG_SPEC})
@@ -1340,9 +1414,10 @@ endmacro()
 macro(CheckROCKCHIP)
   if(SDL_ROCKCHIP)
     set(MALI_PKG_CONFIG_SPEC mali)
-    set(PC_MALI_FOUND FALSE)
     if(PKG_CONFIG_FOUND)
-      pkg_check_modules(PC_MALI QUIET ${MALI_PKG_CONFIG_SPEC})
+      pkg_search_module(PC_MALI QUIET ${MALI_PKG_CONFIG_SPEC})
+    else()
+      set(PC_MALI_FOUND FALSE)
     endif()
     if(PC_MALI_FOUND)
       set(HAVE_ROCKCHIP TRUE)
@@ -1364,11 +1439,12 @@ macro(CheckKMSDRM)
   if(SDL_KMSDRM)
     set(PKG_CONFIG_LIBDRM_SPEC libdrm)
     set(PKG_CONFIG_GBM_SPEC gbm)
-    set(PC_LIBDRM_FOUND FALSE)
-    set(PC_GBM_FOUND FALSE)
     if(PKG_CONFIG_FOUND)
       pkg_check_modules(PC_LIBDRM IMPORTED_TARGET ${PKG_CONFIG_LIBDRM_SPEC})
       pkg_check_modules(PC_GBM IMPORTED_TARGET ${PKG_CONFIG_GBM_SPEC})
+    else()
+      set(PC_LIBDRM_FOUND FALSE)
+      set(PC_GBM_FOUND FALSE)
     endif()
     if(PC_LIBDRM_FOUND AND PC_GBM_FOUND AND HAVE_OPENGL_EGL)
       set(HAVE_KMSDRM TRUE)
@@ -1402,14 +1478,27 @@ macro(CheckKMSDRM)
 endmacro()
 
 macro(CheckLibUDev)
+  set(HAVE_LIBUDEV_H FALSE)
+  set(HAVE_LIBUDEV FALSE)
+  set(HAVE_LIBUDEV_SHARED OFF)
   if(SDL_LIBUDEV)
     check_include_file("libudev.h" HAVE_LIBUDEV_HEADER)
     if(HAVE_LIBUDEV_HEADER)
       set(HAVE_LIBUDEV_H TRUE)
-      FindLibraryAndSONAME(udev)
-      if(UDEV_LIB_SONAME)
-        set(SDL_UDEV_DYNAMIC "\"${UDEV_LIB_SONAME}\"")
-        set(HAVE_LIBUDEV TRUE)
+      set(HAVE_LIBUDEV TRUE)
+      if(SDL_LIBUDEV_SHARED)
+        if(NOT HAVE_SDL_LOADSO)
+          message(WARNING "You must have SDL_LoadObject() support for dynamic libudev support")
+        else()
+          FindLibraryAndSONAME(udev)
+          if(UDEV_LIB_SONAME)
+            set(SDL_UDEV_DYNAMIC "\"${UDEV_LIB_SONAME}\"")
+            set(HAVE_LIBUDEV_SHARED TRUE)
+          endif()
+        endif()
+      endif()
+      if(NOT HAVE_LIBUDEV_SHARED)
+        sdl_link_dependency(udev PRIVATE LIBS udev)
       endif()
     endif()
   endif()
@@ -1457,9 +1546,10 @@ macro(CheckLibUnwind)
 
     if(NOT found_libunwind)
       set(LibUnwind_PKG_CONFIG_SPEC libunwind libunwind-generic)
-      set(PC_LIBUNWIND_FOUND FALSE)
       if(PKG_CONFIG_FOUND)
         pkg_check_modules(PC_LIBUNWIND IMPORTED_TARGET ${LibUnwind_PKG_CONFIG_SPEC})
+      else()
+        set(PC_LIBUNWIND_FOUND FALSE)
       endif()
       if(PC_LIBUNWIND_FOUND)
         cmake_push_check_state()
@@ -1476,6 +1566,41 @@ macro(CheckLibUnwind)
 
     if(found_libunwind)
       target_compile_definitions(SDL3_test PRIVATE HAVE_LIBUNWIND_H)
+    endif()
+  endif()
+endmacro()
+
+macro(CheckLiburing)
+  set(HAVE_LIBURING_H FALSE)
+  set(HAVE_LIBURING_SHARED OFF)
+  set(HAVE_LIBURING OFF)
+  if(SDL_LIBURING)
+    find_path(LIBURING_H_INCLUDE_PATH NAMES liburing.h)
+    if(LIBURING_H_INCLUDE_PATH)
+      if(SDL_LIBURING_SHARED)
+        if(NOT HAVE_SDL_LOADSO)
+          message(WARNING "You must have SDL_LoadObject() support for dynamic liburing support")
+        else()
+          FindLibraryAndSONAME(uring-ffi)
+          if(URING_FFI_LIB_SONAME)
+            sdl_include_directories(PRIVATE SYSTEM ${LIBURING_H_INCLUDE_PATH})
+            set(SDL_LIBURING_DYNAMIC "\"${URING_FFI_LIB_SONAME}\"")
+            set(HAVE_LIBURING TRUE)
+            set(HAVE_LIBURING_SHARED TRUE)
+          endif()
+        endif()
+      endif()
+      if(NOT HAVE_LIBURING)
+        set(liburing_PKG_CONFIG_SPEC liburing)
+        pkg_check_modules(PC_LIBURING IMPORTED_TARGET ${liburing_PKG_CONFIG_SPEC})
+        if(PC_LIBURING_FOUND)
+          set(HAVE_LIBURING TRUE)
+          sdl_link_dependency(liburing LIBS PkgConfig::PC_LIBURING PKG_CONFIG_PREFIX PC_LIBURING PKG_CONFIG_SPECS ${liburing_PKG_CONFIG_SPEC})
+        endif()
+      endif()
+    endif()
+    if(HAVE_LIBURING)
+      set(HAVE_LIBURING_H TRUE)
     endif()
   endif()
 endmacro()

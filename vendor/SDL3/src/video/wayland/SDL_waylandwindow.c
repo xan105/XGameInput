@@ -28,6 +28,8 @@
 #include "../SDL_sysvideo.h"
 #include "../../events/SDL_events_c.h"
 #include "../../core/unix/SDL_appid.h"
+#include "../../notification/SDL_notification_c.h"
+#include "../../tray/SDL_tray_utils.h"
 #include "../SDL_egl_c.h"
 #include "SDL_waylandevents_c.h"
 #include "SDL_waylandmouse.h"
@@ -37,21 +39,60 @@
 #include "SDL_waylandcolor.h"
 
 #include "alpha-modifier-v1-client-protocol.h"
-#include "xdg-shell-client-protocol.h"
-#include "xdg-decoration-unstable-v1-client-protocol.h"
-#include "idle-inhibit-unstable-v1-client-protocol.h"
-#include "xdg-activation-v1-client-protocol.h"
-#include "viewporter-client-protocol.h"
-#include "fractional-scale-v1-client-protocol.h"
-#include "xdg-foreign-unstable-v2-client-protocol.h"
-#include "xdg-dialog-v1-client-protocol.h"
-#include "frog-color-management-v1-client-protocol.h"
-#include "xdg-toplevel-icon-v1-client-protocol.h"
 #include "color-management-v1-client-protocol.h"
+#include "commit-timing-v1-client-protocol.h"
+#include "fifo-v1-client-protocol.h"
+#include "fractional-scale-v1-client-protocol.h"
+#include "frog-color-management-v1-client-protocol.h"
+#include "idle-inhibit-unstable-v1-client-protocol.h"
+#include "viewporter-client-protocol.h"
+#include "xdg-activation-v1-client-protocol.h"
+#include "xdg-decoration-unstable-v1-client-protocol.h"
+#include "xdg-dialog-v1-client-protocol.h"
+#include "xdg-foreign-unstable-v2-client-protocol.h"
+#include "xdg-session-management-v1-client-protocol.h"
+#include "xdg-shell-client-protocol.h"
+#include "xdg-toplevel-icon-v1-client-protocol.h"
+#include "xdg-toplevel-tag-v1-client-protocol.h"
 
 #ifdef HAVE_LIBDECOR_H
 #include <libdecor.h>
 #endif
+
+/* According to the Wayland spec:
+ *
+ * "If the [fullscreen] surface doesn't cover the whole output, the compositor will
+ * position the surface in the center of the output and compensate with border fill
+ * covering the rest of the output. The content of the border fill is undefined, but
+ * should be assumed to be in some way that attempts to blend into the surrounding area
+ * (e.g. solid black)."
+ *
+ * KDE (6.7 at the time of writing) doesn't do this (https://invent.kde.org/plasma/kwin/-/merge_requests/6953),
+ * so fullscreen modes that don't cover the output need to be manually masked.
+ *
+ * This must not be done universally, as some compositors do not correctly honor subsurface
+ * offsets on fullscreen windows, but those also follow the spec regarding automatic masking
+ * around fullscreen windows, so SDL doesn't need to apply its own mask.
+ *
+ * TODO: Remove this once KDE is spec-compliant.
+ */
+static bool ShouldMaskFullscreen()
+{
+    static int mask_required = -1;
+
+    if (mask_required >= 0) {
+        return mask_required != 0;
+    }
+
+    const char *desktop = SDL_getenv("XDG_CURRENT_DESKTOP");
+    if (desktop && SDL_strstr(desktop, "KDE") != NULL) {
+        mask_required = 1;
+    } else {
+        mask_required = 0;
+    }
+
+    return mask_required != 0;
+}
 
 static double GetWindowScale(SDL_Window *window)
 {
@@ -73,20 +114,6 @@ static int PixelToPoint(SDL_Window *window, int pixel)
     return pixel ? SDL_max((int)SDL_lround((double)pixel / GetWindowScale(window)), 1) : 0;
 }
 
-/* According to the Wayland spec:
- *
- * "If the [fullscreen] surface doesn't cover the whole output, the compositor will
- * position the surface in the center of the output and compensate with border fill
- * covering the rest of the output. The content of the border fill is undefined, but
- * should be assumed to be in some way that attempts to blend into the surrounding area
- * (e.g. solid black)."
- *
- * - KDE, as of 5.27, still doesn't do this
- * - GNOME prior to 43 didn't do this (older versions are still found in many LTS distros)
- *
- * Default to 'stretch' for now, until things have moved forward enough that the default
- * can be changed to 'aspect'.
- */
 enum WaylandModeScale
 {
     WAYLAND_MODE_SCALE_UNDEFINED,
@@ -103,45 +130,42 @@ static enum WaylandModeScale GetModeScaleMethod(void)
         const char *scale_hint = SDL_GetHint(SDL_HINT_VIDEO_WAYLAND_MODE_SCALING);
 
         if (scale_hint) {
-            if (!SDL_strcasecmp(scale_hint, "aspect")) {
-                scale_mode = WAYLAND_MODE_SCALE_ASPECT;
+            if (!SDL_strcasecmp(scale_hint, "stretch")) {
+                scale_mode = WAYLAND_MODE_SCALE_STRETCH;
             } else if (!SDL_strcasecmp(scale_hint, "none")) {
                 scale_mode = WAYLAND_MODE_SCALE_NONE;
             } else {
-                scale_mode = WAYLAND_MODE_SCALE_STRETCH;
+                scale_mode = WAYLAND_MODE_SCALE_ASPECT;
             }
         } else {
-            scale_mode = WAYLAND_MODE_SCALE_STRETCH;
+            scale_mode = WAYLAND_MODE_SCALE_ASPECT;
         }
     }
 
     return scale_mode;
 }
 
-static void GetBufferSize(SDL_Window *window, int *width, int *height)
+typedef struct BorderInsets
 {
-    SDL_WindowData *data = window->internal;
-    int buf_width;
-    int buf_height;
+    int left;
+    int top;
+    int right;
+    int bottom;
+} BorderInsets;
 
-    // Exclusive fullscreen modes always have a pixel density of 1
-    if (data->is_fullscreen && window->fullscreen_exclusive) {
-        buf_width = window->current_fullscreen_mode.w;
-        buf_height = window->current_fullscreen_mode.h;
-    } else if (!data->scale_to_display) {
-        // Round fractional backbuffer sizes halfway away from zero.
-        buf_width = PointToPixel(window, data->requested.logical_width);
-        buf_height = PointToPixel(window, data->requested.logical_height);
-    } else {
-        buf_width = data->requested.pixel_width;
-        buf_height = data->requested.pixel_height;
+// The border insets from the window properties; they only apply to xdg-toplevel windows.
+static void GetBorderInsets(SDL_Window *window, BorderInsets *insets)
+{
+    SDL_zerop(insets);
+    if (!window->internal->enable_insets) {
+        return;
     }
-
-    if (width) {
-        *width = buf_width;
-    }
-    if (height) {
-        *height = buf_height;
+    if (window->internal->shell_surface_type == WAYLAND_SHELL_SURFACE_TYPE_XDG_TOPLEVEL) {
+        const SDL_PropertiesID props = SDL_GetWindowProperties(window);
+        insets->left = (int)SDL_clamp(SDL_GetNumberProperty(props, SDL_PROP_WINDOW_WAYLAND_BORDER_INSET_LEFT_NUMBER, 0), 0, SDL_MAX_SINT16);
+        insets->top = (int)SDL_clamp(SDL_GetNumberProperty(props, SDL_PROP_WINDOW_WAYLAND_BORDER_INSET_TOP_NUMBER, 0), 0, SDL_MAX_SINT16);
+        insets->right = (int)SDL_clamp(SDL_GetNumberProperty(props, SDL_PROP_WINDOW_WAYLAND_BORDER_INSET_RIGHT_NUMBER, 0), 0, SDL_MAX_SINT16);
+        insets->bottom = (int)SDL_clamp(SDL_GetNumberProperty(props, SDL_PROP_WINDOW_WAYLAND_BORDER_INSET_BOTTOM_NUMBER, 0), 0, SDL_MAX_SINT16);
     }
 }
 
@@ -150,7 +174,10 @@ static void SetMinMaxDimensions(SDL_Window *window)
     SDL_WindowData *wind = window->internal;
     int min_width, min_height, max_width, max_height;
 
-    if ((window->flags & SDL_WINDOW_FULLSCREEN) || wind->fullscreen_deadline_count) {
+    /* Keep the limits off while the window is in a fixed-size state, or the controls
+     * to exit that state may be disabled.
+     */
+    if (window->flags & (SDL_WINDOW_FULLSCREEN | SDL_WINDOW_MAXIMIZED)) {
         min_width = 0;
         min_height = 0;
         max_width = 0;
@@ -185,6 +212,13 @@ static void SetMinMaxDimensions(SDL_Window *window)
         if (!wind->shell_surface.libdecor.frame) {
             return; // Can't do anything yet, wait for ShowWindow
         }
+
+        if (min_width && min_height && min_width == max_width && min_height == max_height) {
+            libdecor_frame_unset_capabilities(wind->shell_surface.libdecor.frame, LIBDECOR_ACTION_RESIZE);
+        } else {
+            libdecor_frame_set_capabilities(wind->shell_surface.libdecor.frame, LIBDECOR_ACTION_RESIZE);
+        }
+
         /* No need to change these values if the window is non-resizable,
          * as libdecor will just overwrite them internally.
          */
@@ -201,6 +235,19 @@ static void SetMinMaxDimensions(SDL_Window *window)
         if (wind->shell_surface_type == WAYLAND_SHELL_SURFACE_TYPE_XDG_TOPLEVEL) {
         if (!wind->shell_surface.xdg.toplevel.xdg_toplevel) {
             return; // Can't do anything yet, wait for ShowWindow
+        }
+        /* The limits are in window geometry space; keep an existing minimum at 1 or more,
+         * or the window can be spuriously closed.
+         */
+        BorderInsets insets;
+        GetBorderInsets(window, &insets);
+        min_width = SDL_max(min_width - (insets.left + insets.right), min_width ? 1 : 0);
+        min_height = SDL_max(min_height - (insets.top + insets.bottom), min_height ? 1 : 0);
+        if (max_width) {
+            max_width = SDL_max(max_width - (insets.left + insets.right), 1);
+        }
+        if (max_height) {
+            max_height = SDL_max(max_height - (insets.top + insets.bottom), 1);
         }
         xdg_toplevel_set_min_size(wind->shell_surface.xdg.toplevel.xdg_toplevel,
                                   min_width,
@@ -248,9 +295,21 @@ static void EnsurePopupPositionIsValid(SDL_Window *window, int *x, int *y)
     }
 }
 
+// The window geometry: the explicitly set one, or the full surface if SDL has never set it.
+static void GetWindowGeometry(SDL_WindowData *wind, SDL_Rect *geometry)
+{
+    *geometry = wind->explicit_geometry;
+    if (SDL_RectEmpty(geometry)) {
+        geometry->x = 0;
+        geometry->y = 0;
+        geometry->w = wind->current.logical_width;
+        geometry->h = wind->current.logical_height;
+    }
+}
+
 static void AdjustPopupOffset(SDL_Window *popup, int *x, int *y)
 {
-    // Adjust the popup positioning, if necessary
+    // Positioner offsets are relative to the origin of the parent's window geometry.
 #ifdef HAVE_LIBDECOR_H
     if (popup->parent->internal->shell_surface_type == WAYLAND_SHELL_SURFACE_TYPE_LIBDECOR) {
         int adj_x, adj_y;
@@ -258,8 +317,12 @@ static void AdjustPopupOffset(SDL_Window *popup, int *x, int *y)
                                             *x, *y, &adj_x, &adj_y);
         *x = adj_x;
         *y = adj_y;
-    }
+    } else
 #endif
+    {
+        *x -= popup->parent->internal->explicit_geometry.x;
+        *y -= popup->parent->internal->explicit_geometry.y;
+    }
 }
 
 static void RepositionPopup(SDL_Window *window, bool use_current_position)
@@ -278,7 +341,9 @@ static void RepositionPopup(SDL_Window *window, bool use_current_position)
             y = PixelToPoint(window->parent, y);
         }
         AdjustPopupOffset(window, &x, &y);
-        xdg_positioner_set_anchor_rect(wind->shell_surface.xdg.popup.xdg_positioner, 0, 0, window->parent->internal->current.logical_width, window->parent->internal->current.logical_height);
+        SDL_Rect parent_geometry;
+        GetWindowGeometry(window->parent->internal, &parent_geometry);
+        xdg_positioner_set_anchor_rect(wind->shell_surface.xdg.popup.xdg_positioner, 0, 0, parent_geometry.w, parent_geometry.h);
         xdg_positioner_set_size(wind->shell_surface.xdg.popup.xdg_positioner, wind->current.logical_width, wind->current.logical_height);
         xdg_positioner_set_offset(wind->shell_surface.xdg.popup.xdg_positioner, x, y);
         xdg_popup_reposition(wind->shell_surface.xdg.popup.xdg_popup,
@@ -287,18 +352,17 @@ static void RepositionPopup(SDL_Window *window, bool use_current_position)
     }
 }
 
-static void SetSurfaceOpaqueRegion(SDL_WindowData *wind, bool is_opaque)
+static void SetSurfaceOpaqueRegion(struct wl_surface *surface, int width, int height)
 {
-    SDL_VideoData *viddata = wind->waylandData;
+    SDL_VideoData *viddata = SDL_GetVideoDevice()->internal;
 
-    if (is_opaque) {
+    if (width && height) {
         struct wl_region *region = wl_compositor_create_region(viddata->compositor);
-        wl_region_add(region, 0, 0,
-                      wind->current.logical_width, wind->current.logical_height);
-        wl_surface_set_opaque_region(wind->surface, region);
+        wl_region_add(region, 0, 0, width, height);
+        wl_surface_set_opaque_region(surface, region);
         wl_region_destroy(region);
     } else {
-        wl_surface_set_opaque_region(wind->surface, NULL);
+        wl_surface_set_opaque_region(surface, NULL);
     }
 }
 
@@ -310,13 +374,203 @@ static void ConfigureWindowGeometry(SDL_Window *window)
     const double prev_pointer_scale_y = data->pointer_scale.y;
     const int old_pixel_width = data->current.pixel_width;
     const int old_pixel_height = data->current.pixel_height;
-    int window_width, window_height;
+    int window_width = 0;
+    int window_height = 0;
+    int viewport_width, viewport_height;
     bool window_size_changed;
+    bool buffer_size_changed;
+    const bool is_opaque = !(window->flags & SDL_WINDOW_TRANSPARENT) && (window->opacity == 1.0f || (window->flags & SDL_WINDOW_FULLSCREEN));
 
-    // Set the drawable backbuffer size.
-    GetBufferSize(window, &data->current.pixel_width, &data->current.pixel_height);
-    const bool buffer_size_changed = data->current.pixel_width != old_pixel_width ||
-                                         data->current.pixel_height != old_pixel_height;
+    if (data->is_fullscreen && window->fullscreen_exclusive) {
+        window_width = window->current_fullscreen_mode.w;
+        window_height = window->current_fullscreen_mode.h;
+
+        viewport_width = data->requested.logical_width;
+        viewport_height = data->requested.logical_height;
+
+        switch (GetModeScaleMethod()) {
+        case WAYLAND_MODE_SCALE_NONE:
+            /* The Wayland spec states that the advertised fullscreen dimensions are a maximum.
+             * Windows can request a smaller size, but exceeding these dimensions is a protocol violation,
+             * thus, modes that exceed the output size still need to be scaled with a viewport.
+             */
+            if (window_width <= viewport_width && window_height <= viewport_height) {
+                viewport_width = window_width;
+                viewport_height = window_height;
+
+                break;
+            }
+            SDL_FALLTHROUGH;
+        case WAYLAND_MODE_SCALE_ASPECT:
+        {
+            const float output_ratio = (float)viewport_width / (float)viewport_height;
+            const float mode_ratio = (float)window_width / (float)window_height;
+
+            if (output_ratio > mode_ratio) {
+                viewport_width = SDL_lroundf((float)window_width * ((float)viewport_height / (float)window_height));
+            } else if (output_ratio < mode_ratio) {
+                viewport_height = SDL_lroundf((float)window_height * ((float)viewport_width / (float)window_width));
+            }
+        } break;
+        default:
+            break;
+        }
+
+        window_size_changed = window_width != window->w ||
+                              window_height != window->h ||
+                              data->current.viewport_width != viewport_width ||
+                              data->current.viewport_height != viewport_height;
+
+        // Exclusive fullscreen window sizes are always in pixel units.
+        data->current.pixel_width = window_width;
+        data->current.pixel_height = window_height;
+        buffer_size_changed = data->current.pixel_width != old_pixel_width ||
+                              data->current.pixel_height != old_pixel_height;
+
+        if (window_size_changed || buffer_size_changed) {
+            if (data->viewport) {
+                wp_viewport_set_destination(data->viewport, viewport_width, viewport_height);
+
+                data->current.logical_width = data->requested.logical_width;
+                data->current.logical_height = data->requested.logical_height;
+                data->current.viewport_width = viewport_width;
+                data->current.viewport_height = viewport_height;
+            } else {
+                // Calculate the integer scale from the mode and output.
+                const int32_t int_scale = SDL_max(window->current_fullscreen_mode.w / viewport_width, 1);
+
+                wl_surface_set_buffer_scale(data->surface, int_scale);
+                data->current.logical_width = window->current_fullscreen_mode.w;
+                data->current.logical_height = window->current_fullscreen_mode.h;
+            }
+
+            data->pointer_scale.x = (double)window_width / (double)viewport_width;
+            data->pointer_scale.y = (double)window_height / (double)viewport_height;
+        }
+    } else {
+        if (!data->scale_to_display) {
+            viewport_width = data->requested.logical_width;
+            viewport_height = data->requested.logical_height;
+        } else {
+            viewport_width = data->requested.pixel_width;
+            viewport_height = data->requested.pixel_height;
+        }
+
+        if (!data->enable_insets &&
+            data->shell_surface_status != WAYLAND_SHELL_SURFACE_STATUS_HIDDEN &&
+            data->viewport && data->waylandData->subcompositor && !data->floating && !data->is_fullscreen) {
+            int min_width, min_height, max_width, max_height;
+            if (window->flags & SDL_WINDOW_RESIZABLE) {
+                min_width = window->min_w;
+                min_height = window->min_h;
+                max_width = window->max_w;
+                max_height = window->max_h;
+            } else {
+                // Use the fixed size in the odd case where a non-resizable window somehow wound up tiled or maximized.
+                min_width = window->floating.w;
+                min_height = window->floating.h;
+                max_width = window->floating.w;
+                max_height = window->floating.h;
+            }
+
+            if (min_width) {
+                viewport_width = SDL_max(viewport_width, min_width);
+            }
+            if (min_height) {
+                viewport_height = SDL_max(viewport_height, min_height);
+            }
+            if (max_width) {
+                viewport_width = SDL_min(viewport_width, max_width);
+            }
+            if (max_height) {
+                viewport_height = SDL_min(viewport_height, max_height);
+            }
+
+            float aspect = (float)viewport_width / (float)viewport_height;
+            if (window->min_aspect != 0.f && aspect < window->min_aspect) {
+                viewport_height = SDL_max(SDL_lroundf((float)viewport_width / window->min_aspect), 1);
+            } else if (window->max_aspect != 0.f && aspect > window->max_aspect) {
+                viewport_width = SDL_max(SDL_lroundf((float)viewport_height * window->max_aspect), 1);
+            }
+
+            // At this point, the viewport matches the virtual window dimensions, but the viewport might be clamped to the output window dimensions beyond here.
+            window_width = viewport_width;
+            window_height = viewport_height;
+
+            // If the viewport bounds exceed the window size, scale them while maintaining the aspect ratio.
+            if (!data->scale_to_display) {
+                if (viewport_width > data->requested.logical_width || viewport_height > data->requested.logical_height) {
+                    aspect = (float)viewport_width / (float)viewport_height;
+                    const float window_ratio = (float)data->requested.logical_width / (float)data->requested.logical_height;
+                    if (aspect >= window_ratio) {
+                        viewport_width = data->requested.logical_width;
+                        viewport_height = SDL_lroundf((float)viewport_width / aspect);
+                    } else if (aspect < window_ratio) {
+                        viewport_height = data->requested.logical_height;
+                        viewport_width = SDL_lroundf((float)viewport_height * aspect);
+                    }
+                }
+            } else {
+                if (viewport_width > data->requested.pixel_width || viewport_height > data->requested.pixel_height) {
+                    aspect = (float)viewport_width / (float)viewport_height;
+                    const float window_ratio = (float)data->requested.pixel_width / (float)data->requested.pixel_height;
+                    if (aspect >= window_ratio) {
+                        viewport_width = data->requested.pixel_width;
+                        viewport_height = SDL_lroundf((float)viewport_width / aspect);
+                    } else if (aspect < window_ratio) {
+                        viewport_height = data->requested.pixel_height;
+                        viewport_width = SDL_lroundf((float)viewport_height * aspect);
+                    }
+                }
+            }
+
+            viewport_width = SDL_max(viewport_width, 1);
+            viewport_height = SDL_max(viewport_height, 1);
+        } else {
+            window_width = viewport_width;
+            window_height = viewport_height;
+        }
+
+        if (!data->scale_to_display) {
+            data->current.pixel_width = PointToPixel(window, window_width);
+            data->current.pixel_height = PointToPixel(window, window_height);
+        } else {
+            // The viewport size is in pixels at this point; convert it to logical units.
+            data->current.pixel_width = window_width;
+            data->current.pixel_height = window_height;
+            viewport_width = PixelToPoint(window, viewport_width);
+            viewport_height = PixelToPoint(window, viewport_height);
+        }
+
+        // Clamp the physical window size to the system minimum required size.
+        data->requested.logical_width = SDL_max(data->requested.logical_width, data->system_limits.min_width);
+        data->requested.logical_height = SDL_max(data->requested.logical_height, data->system_limits.min_height);
+
+        window_size_changed = data->requested.logical_width != data->current.logical_width ||
+                              data->requested.logical_height != data->current.logical_height ||
+                              viewport_width != data->current.viewport_width ||
+                              viewport_height != data->current.viewport_height;
+
+        buffer_size_changed = data->current.pixel_width != old_pixel_width ||
+                              data->current.pixel_height != old_pixel_height;
+
+        if (window_size_changed || buffer_size_changed) {
+            if (data->viewport) {
+                wp_viewport_set_destination(data->viewport, viewport_width, viewport_height);
+            } else if (window->flags & SDL_WINDOW_HIGH_PIXEL_DENSITY) {
+                // Don't change this if the DPI awareness flag is unset, as an application may have set this manually on a custom or external surface.
+                wl_surface_set_buffer_scale(data->surface, (int32_t)scale_factor);
+            }
+
+            data->current.logical_width = data->requested.logical_width;
+            data->current.logical_height = data->requested.logical_height;
+            data->current.viewport_width = viewport_width;
+            data->current.viewport_height = viewport_height;
+
+            data->pointer_scale.x = (double)window_width / (double)viewport_width;
+            data->pointer_scale.y = (double)window_height / (double)viewport_height;
+        }
+    }
 
     if (data->egl_window && buffer_size_changed) {
         WAYLAND_wl_egl_window_resize(data->egl_window,
@@ -325,106 +579,111 @@ static void ConfigureWindowGeometry(SDL_Window *window)
                                      0, 0);
     }
 
-    if (data->is_fullscreen && window->fullscreen_exclusive) {
-        int output_width;
-        int output_height;
-        window_width = window->current_fullscreen_mode.w;
-        window_height = window->current_fullscreen_mode.h;
+    /* Calculate the mask size and offset.
+     * Fullscreen windows are centered and masked automatically by the compositor, unless it lacks the capability.
+     */
+    if (!data->enable_insets && data->viewport && data->waylandData->subcompositor && (!data->is_fullscreen || ShouldMaskFullscreen()) &&
+        (viewport_width != data->current.logical_width || viewport_height != data->current.logical_height)) {
+        struct wl_buffer *old_buffer = NULL;
 
-        output_width = data->requested.logical_width;
-        output_height = data->requested.logical_height;
-
-        switch (GetModeScaleMethod()) {
-        case WAYLAND_MODE_SCALE_NONE:
-            /* The Wayland spec states that the advertised fullscreen dimensions are a maximum.
-             * Windows can request a smaller size, but exceeding these dimensions is a protocol violation,
-             * thus, modes that exceed the output size still need to be scaled with a viewport.
-             */
-            if (window_width <= output_width && window_height <= output_height) {
-                output_width = window_width;
-                output_height = window_height;
-
-                break;
-            }
-            SDL_FALLTHROUGH;
-        case WAYLAND_MODE_SCALE_ASPECT:
-        {
-            const float output_ratio = (float)output_width / (float)output_height;
-            const float mode_ratio = (float)window_width / (float)window_height;
-
-            if (output_ratio > mode_ratio) {
-                output_width = SDL_lroundf((float)window_width * ((float)output_height / (float)window_height));
-            } else if (output_ratio < mode_ratio) {
-                output_height = SDL_lroundf((float)window_height * ((float)output_width / (float)window_width));
-            }
-        } break;
-        default:
-            break;
+        if (!data->mask.surface) {
+            data->mask.surface = wl_compositor_create_surface(data->waylandData->compositor);
+            Wayland_RegisterSurface(data->mask.surface);
+            wl_surface_set_user_data(data->mask.surface, data);
+        }
+        if (!data->mask.subsurface) {
+            data->mask.subsurface = wl_subcompositor_get_subsurface(data->waylandData->subcompositor, data->mask.surface, data->surface);
+        }
+        if (!data->mask.viewport) {
+            data->mask.viewport = wp_viewporter_get_viewport(data->waylandData->viewporter, data->mask.surface);
+        }
+        if (!data->mask.buffer || data->mask.opaque != is_opaque) {
+            old_buffer = data->mask.buffer;
+            data->mask.opaque = is_opaque;
+            data->mask.buffer = Wayland_CreateSinglePixelBuffer(0, 0, 0, is_opaque ? SDL_MAX_UINT32 : 0);
         }
 
-        window_size_changed = window_width != window->w || window_height != window->h ||
-            data->current.logical_width != output_width || data->current.logical_height != output_height;
+        wl_surface_attach(data->mask.surface, data->mask.buffer, 0, 0);
 
-        if (window_size_changed || buffer_size_changed) {
-            if (data->viewport) {
-                wp_viewport_set_destination(data->viewport, output_width, output_height);
+        wl_subsurface_place_below(data->mask.subsurface, data->surface);
+        wp_viewport_set_destination(data->mask.viewport, data->current.logical_width, data->current.logical_height);
 
-                data->current.logical_width = output_width;
-                data->current.logical_height = output_height;
-            } else {
-                // Calculate the integer scale from the mode and output.
-                const int32_t int_scale = SDL_max(window->current_fullscreen_mode.w / output_width, 1);
-
-                wl_surface_set_buffer_scale(data->surface, int_scale);
-                data->current.logical_width = window->current_fullscreen_mode.w;
-                data->current.logical_height = window->current_fullscreen_mode.h;
-            }
-
-            data->pointer_scale.x = (double)window_width / (double)data->current.logical_width;
-            data->pointer_scale.y = (double)window_height / (double)data->current.logical_height;
+        if (wl_surface_get_version(data->mask.surface) >= WL_SURFACE_DAMAGE_BUFFER_SINCE_VERSION) {
+            wl_surface_damage_buffer(data->mask.surface, 0, 0, SDL_MAX_SINT32, SDL_MAX_SINT32);
+        } else {
+            wl_surface_damage(data->mask.surface, 0, 0, SDL_MAX_SINT32, SDL_MAX_SINT32);
         }
-    } else {
-        window_width = data->requested.logical_width;
-        window_height = data->requested.logical_height;
 
-        window_size_changed = window_width != data->current.logical_width || window_height != data->current.logical_height;
+        if (is_opaque) {
+            SetSurfaceOpaqueRegion(data->mask.surface, data->current.logical_width, data->current.logical_height);
+        } else {
+            SetSurfaceOpaqueRegion(data->mask.surface, 0, 0);
+        }
 
-        if (window_size_changed || buffer_size_changed) {
-            if (data->viewport) {
-                wp_viewport_set_destination(data->viewport, window_width, window_height);
-            } else if (window->flags & SDL_WINDOW_HIGH_PIXEL_DENSITY) {
-                // Don't change this if the DPI awareness flag is unset, as an application may have set this manually on a custom or external surface.
-                wl_surface_set_buffer_scale(data->surface, (int32_t)scale_factor);
-            }
+        // Can't use an offset subsurface with libdecor (yet), or the decorations won't line up properly.
+        if (data->shell_surface_type != WAYLAND_SHELL_SURFACE_TYPE_LIBDECOR) {
+            data->mask.offset_x = -(data->current.logical_width - viewport_width) / 2;
+            data->mask.offset_y = -(data->current.logical_height - viewport_height) / 2;
+        } else {
+            data->mask.offset_x = 0;
+            data->mask.offset_y = 0;
+        }
 
-            // Clamp the physical window size to the system minimum required size.
-            data->current.logical_width = SDL_max(window_width, data->system_limits.min_width);
-            data->current.logical_height = SDL_max(window_height, data->system_limits.min_height);
+        wl_subsurface_set_position(data->mask.subsurface, data->mask.offset_x, data->mask.offset_y);
+        wl_surface_commit(data->mask.surface);
 
-            if (!data->scale_to_display) {
-                data->pointer_scale.x = 1.0;
-                data->pointer_scale.y = 1.0;
-            } else {
-                data->pointer_scale.x = scale_factor;
-                data->pointer_scale.y = scale_factor;
-            }
+        if (old_buffer) {
+            wl_buffer_destroy(old_buffer);
+        }
+
+        data->mask.mapped = true;
+    } else if (data->mask.mapped) {
+        wl_subsurface_set_position(data->mask.subsurface, 0, 0);
+        wl_surface_attach(data->mask.surface, NULL, 0, 0);
+        wl_surface_commit(data->mask.surface);
+
+        data->mask.offset_x = 0;
+        data->mask.offset_y = 0;
+        data->mask.mapped = false;
+    }
+
+    if (data->shell_surface_type == WAYLAND_SHELL_SURFACE_TYPE_XDG_TOPLEVEL && data->shell_surface.xdg.surface &&
+        (data->enable_insets || !data->viewport)) {
+        /* The window geometry is the surface minus the declared border insets. They don't apply
+         * when an exact size is required (maximized/fullscreen).
+         */
+        BorderInsets insets;
+        GetBorderInsets(window, &insets);
+        const bool use_insets = (insets.left || insets.top || insets.right || insets.bottom) &&
+                                !(window->flags & (SDL_WINDOW_MAXIMIZED | SDL_WINDOW_FULLSCREEN));
+        SDL_Rect geometry = { 0, 0, data->current.logical_width, data->current.logical_height };
+        if (use_insets) {
+            geometry.x = insets.left;
+            geometry.y = insets.top;
+            geometry.w = SDL_max(geometry.w - (insets.left + insets.right), 1);
+            geometry.h = SDL_max(geometry.h - (insets.top + insets.bottom), 1);
+        }
+        /* An explicitly set geometry does not track the surface, so it must be kept in sync
+         * once set. Otherwise this is only done when viewports aren't supported and the size
+         * has changed (XXX: a hack) to avoid a potential protocol violation if a buffer with
+         * an old size is committed.
+         */
+        if ((use_insets || !SDL_RectEmpty(&data->explicit_geometry) || (!data->viewport && window_size_changed)) &&
+            !SDL_RectsEqual(&geometry, &data->explicit_geometry)) {
+            xdg_surface_set_window_geometry(data->shell_surface.xdg.surface, geometry.x, geometry.y, geometry.w, geometry.h);
+            data->explicit_geometry = geometry;
         }
     }
 
-    /*
-     * The surface geometry, opaque region and pointer confinement region only
-     * need to be recalculated if the output size has changed.
+    /* The opaque region and pointer confinement region only need to be
+     * recalculated if the output size has changed.
      */
     if (window_size_changed) {
-        /* XXX: This is a hack and only set on the xdg-toplevel path when viewports
-         *      aren't supported to avoid a potential protocol violation if a buffer
-         *      with an old size is committed.
-         */
-        if (!data->viewport && data->shell_surface_type == WAYLAND_SHELL_SURFACE_TYPE_XDG_TOPLEVEL && data->shell_surface.xdg.surface) {
-            xdg_surface_set_window_geometry(data->shell_surface.xdg.surface, 0, 0, data->current.logical_width, data->current.logical_height);
+        if (is_opaque) {
+            SetSurfaceOpaqueRegion(data->surface, viewport_width, viewport_height);
+        } else {
+            SetSurfaceOpaqueRegion(data->surface, 0, 0);
         }
-
-        SetSurfaceOpaqueRegion(data, !(window->flags & SDL_WINDOW_TRANSPARENT) && window->opacity == 1.0f);
 
         // Ensure that child popup windows are still in bounds.
         for (SDL_Window *child = window->first_child; child; child = child->next_sibling) {
@@ -434,7 +693,7 @@ static void ConfigureWindowGeometry(SDL_Window *window)
 
     // Update the scale for any focused cursors.
     if (prev_pointer_scale_x != data->pointer_scale.x || prev_pointer_scale_y != data->pointer_scale.y) {
-        Wayland_DisplayUpdatePointerFocusedScale(data);
+        Wayland_UpdatePointerFocusedScale(data);
     }
 
     /* Update the min/max dimensions, primarily if the state was changed, and for non-resizable
@@ -442,13 +701,19 @@ static void ConfigureWindowGeometry(SDL_Window *window)
      */
     SetMinMaxDimensions(window);
 
-    // Unconditionally send the window and drawable size, the video core will deduplicate when required.
-    if (!data->scale_to_display) {
-        SDL_SendWindowEvent(window, SDL_EVENT_WINDOW_RESIZED, window_width, window_height);
-    } else {
-        SDL_SendWindowEvent(window, SDL_EVENT_WINDOW_RESIZED, data->current.pixel_width, data->current.pixel_height);
+    // If an interactive resize is active, resize events are throttled to the refresh rate.
+    bool resize_event_sent = false;
+    if (!data->resizing) {
+        // Unconditionally send the window and drawable size, the video core will deduplicate when required.
+        data->updating_size = true;
+        if (!data->scale_to_display) {
+            resize_event_sent = SDL_SendWindowEvent(window, SDL_EVENT_WINDOW_RESIZED, window_width, window_height);
+        } else {
+            resize_event_sent = SDL_SendWindowEvent(window, SDL_EVENT_WINDOW_RESIZED, data->current.pixel_width, data->current.pixel_height);
+        }
+        data->updating_size = false;
+        SDL_SendWindowEvent(window, SDL_EVENT_WINDOW_PIXEL_SIZE_CHANGED, data->current.pixel_width, data->current.pixel_height);
     }
-    SDL_SendWindowEvent(window, SDL_EVENT_WINDOW_PIXEL_SIZE_CHANGED, data->current.pixel_width, data->current.pixel_height);
 
     /* Send an exposure event if the window is in the shown state and the size has changed,
      * even if the window is occluded, as the client needs to commit a new frame for the
@@ -457,7 +722,7 @@ static void ConfigureWindowGeometry(SDL_Window *window)
      * The occlusion state is immediately set again afterward, if necessary.
      */
     if (data->shell_surface_status == WAYLAND_SHELL_SURFACE_STATUS_SHOWN) {
-        if ((buffer_size_changed || window_size_changed) ||
+        if (buffer_size_changed || window_size_changed || resize_event_sent ||
             (!data->suspended && (window->flags & SDL_WINDOW_OCCLUDED))) {
             SDL_SendWindowEvent(window, SDL_EVENT_WINDOW_EXPOSED, 0, 0);
         }
@@ -481,39 +746,32 @@ static void CommitLibdecorFrame(SDL_Window *window)
 #endif
 }
 
-static void fullscreen_deadline_handler(void *data, struct wl_callback *callback, uint32_t callback_data)
+static void pending_state_deadline_handler(void *data, struct wl_callback *callback, uint32_t callback_data)
 {
-    // Get the window from the ID as it may have been destroyed
-    SDL_WindowID windowID = (SDL_WindowID)((uintptr_t)data);
+    // Get the window from the ID, as it may have been destroyed.
+    SDL_WindowID windowID = (SDL_WindowID)(uintptr_t)data;
     SDL_Window *window = SDL_GetWindowFromID(windowID);
 
     if (window && window->internal) {
-        window->internal->fullscreen_deadline_count--;
+        --window->internal->pending_state_deadline_count;
     }
 
     wl_callback_destroy(callback);
 }
 
-static struct wl_callback_listener fullscreen_deadline_listener = {
-    fullscreen_deadline_handler
+static struct wl_callback_listener pending_state_deadline_listener = {
+    pending_state_deadline_handler
 };
 
-static void maximized_restored_deadline_handler(void *data, struct wl_callback *callback, uint32_t callback_data)
+static void AddPendingStateSync(SDL_WindowData *window_data)
 {
-    // Get the window from the ID as it may have been destroyed
-    SDL_WindowID windowID = (SDL_WindowID)((uintptr_t)data);
-    SDL_Window *window = SDL_GetWindowFromID(windowID);
+    SDL_VideoData *video_data = window_data->waylandData;
+    void *cb_data = (void *)(uintptr_t)window_data->sdlwindow->id;
 
-    if (window && window->internal) {
-        window->internal->maximized_restored_deadline_count--;
-    }
-
-    wl_callback_destroy(callback);
+    ++window_data->pending_state_deadline_count;
+    struct wl_callback *cb = wl_display_sync(video_data->display);
+    wl_callback_add_listener(cb, &pending_state_deadline_listener, cb_data);
 }
-
-static struct wl_callback_listener maximized_restored_deadline_listener = {
-    maximized_restored_deadline_handler
-};
 
 static void FlushPendingEvents(SDL_Window *window)
 {
@@ -521,7 +779,7 @@ static void FlushPendingEvents(SDL_Window *window)
     const bool last_position_pending = window->last_position_pending;
     const bool last_size_pending = window->last_size_pending;
 
-    while (window->internal->fullscreen_deadline_count || window->internal->maximized_restored_deadline_count) {
+    while (window->internal->pending_state_deadline_count) {
         WAYLAND_wl_display_roundtrip(window->internal->waylandData->display);
     }
 
@@ -533,11 +791,10 @@ static void FlushPendingEvents(SDL_Window *window)
  * what monitor we're on, so let's send move events that put the window at the
  * center of the whatever display the wl_surface_listener events give us.
  */
-static void Wayland_move_window(SDL_Window *window)
+void Wayland_UpdateWindowPosition(SDL_Window *window)
 {
     SDL_WindowData *wind = window->internal;
     SDL_DisplayData *display;
-    SDL_DisplayID *displays;
 
     if (wind->outputs && wind->num_outputs) {
         display = wind->outputs[wind->num_outputs - 1];
@@ -546,48 +803,39 @@ static void Wayland_move_window(SDL_Window *window)
         return;
     }
 
-    displays = SDL_GetDisplays(NULL);
-    if (displays) {
-        for (int i = 0; displays[i]; ++i) {
-            if (SDL_GetDisplayDriverData(displays[i]) == display) {
-                /* We want to send a very very specific combination here:
-                 *
-                 * 1. A coordinate that tells the application what display we're on
-                 * 2. Exactly (0, 0)
-                 *
-                 * Part 1 is useful information but is also really important for
-                 * ensuring we end up on the right display for fullscreen, while
-                 * part 2 is important because numerous applications use a specific
-                 * combination of GetWindowPosition and GetGlobalMouseState, and of
-                 * course neither are supported by Wayland. Since global mouse will
-                 * fall back to just GetMouseState, we need the window position to
-                 * be zero so the cursor math works without it going off in some
-                 * random direction. See UE5 Editor for a notable example of this!
-                 *
-                 * This may be an issue some day if we're ever able to implement
-                 * SDL_GetDisplayUsableBounds!
-                 *
-                 * -flibit
-                 */
-
-                if (wind->last_displayID != displays[i]) {
-                    wind->last_displayID = displays[i];
-                    if (wind->shell_surface_type != WAYLAND_SHELL_SURFACE_TYPE_XDG_POPUP) {
-                        SDL_SendWindowEvent(window, SDL_EVENT_WINDOW_MOVED, display->x, display->y);
-                        SDL_SendWindowEvent(window, SDL_EVENT_WINDOW_DISPLAY_CHANGED, wind->last_displayID, 0);
-                    }
-                }
-                break;
-            }
+    /* We want to send a very very specific combination here:
+     *
+     * 1. A coordinate that tells the application what display we're on
+     * 2. Exactly (0, 0)
+     *
+     * Part 1 is useful information but is also really important for
+     * ensuring we end up on the right display for fullscreen, while
+     * part 2 is important because numerous applications use a specific
+     * combination of GetWindowPosition and GetGlobalMouseState, and of
+     * course neither are supported by Wayland. Since global mouse will
+     * fall back to just GetMouseState, we need the window position to
+     * be zero so the cursor math works without it going off in some
+     * random direction. See UE5 Editor for a notable example of this!
+     *
+     * This may be an issue some day if we're ever able to implement
+     * SDL_GetDisplayUsableBounds!
+     *
+     * -flibit
+     */
+    wind->last_displayID = display->display;
+    if (wind->shell_surface_type != WAYLAND_SHELL_SURFACE_TYPE_XDG_POPUP) {
+        if (!wind->waylandData->scale_to_display_enabled) {
+            SDL_SendWindowEvent(window, SDL_EVENT_WINDOW_MOVED, display->logical.x, display->logical.y);
+        } else {
+            SDL_SendWindowEvent(window, SDL_EVENT_WINDOW_MOVED, display->pixel.x, display->pixel.y);
         }
-        SDL_free(displays);
+        SDL_SendWindowEvent(window, SDL_EVENT_WINDOW_DISPLAY_CHANGED, wind->last_displayID, 0);
     }
 }
 
 static void SetFullscreen(SDL_Window *window, struct wl_output *output, bool fullscreen)
 {
     SDL_WindowData *wind = window->internal;
-    SDL_VideoData *viddata = wind->waylandData;
 
 #ifdef HAVE_LIBDECOR_H
     if (wind->shell_surface_type == WAYLAND_SHELL_SURFACE_TYPE_LIBDECOR) {
@@ -596,11 +844,7 @@ static void SetFullscreen(SDL_Window *window, struct wl_output *output, bool ful
         }
 
         wind->fullscreen_exclusive = output ? window->fullscreen_exclusive : false;
-        ++wind->fullscreen_deadline_count;
         if (fullscreen) {
-            Wayland_SetWindowResizable(SDL_GetVideoDevice(), window, true);
-            wl_surface_commit(wind->surface);
-
             libdecor_frame_set_fullscreen(wind->shell_surface.libdecor.frame, output);
         } else {
             libdecor_frame_unset_fullscreen(wind->shell_surface.libdecor.frame);
@@ -613,20 +857,14 @@ static void SetFullscreen(SDL_Window *window, struct wl_output *output, bool ful
         }
 
         wind->fullscreen_exclusive = output ? window->fullscreen_exclusive : false;
-        ++wind->fullscreen_deadline_count;
         if (fullscreen) {
-            Wayland_SetWindowResizable(SDL_GetVideoDevice(), window, true);
-            wl_surface_commit(wind->surface);
-
             xdg_toplevel_set_fullscreen(wind->shell_surface.xdg.toplevel.xdg_toplevel, output);
         } else {
             xdg_toplevel_unset_fullscreen(wind->shell_surface.xdg.toplevel.xdg_toplevel);
         }
     }
 
-    // Queue a deadline event
-    struct wl_callback *cb = wl_display_sync(viddata->display);
-    wl_callback_add_listener(cb, &fullscreen_deadline_listener, (void *)((uintptr_t)window->id));
+    AddPendingStateSync(wind);
 }
 
 static void UpdateWindowFullscreen(SDL_Window *window, bool fullscreen)
@@ -664,8 +902,24 @@ static void UpdateWindowFullscreen(SDL_Window *window, bool fullscreen)
             /* Send a move event, in case it was deferred while the fullscreen window was moving and
              * on multiple outputs.
              */
-            Wayland_move_window(window);
+            Wayland_UpdateWindowPosition(window);
         }
+    }
+}
+
+static void SetKeyboardFocus(SDL_Window *window, bool set_focus)
+{
+    SDL_Window *toplevel = window;
+
+    // Find the toplevel parent
+    while (SDL_WINDOW_IS_POPUP(toplevel)) {
+        toplevel = toplevel->parent;
+    }
+
+    toplevel->keyboard_focus = window;
+
+    if (set_focus && !window->is_hiding && !window->is_destroying) {
+        SDL_SetKeyboardFocus(window);
     }
 }
 
@@ -685,14 +939,13 @@ static void surface_frame_done(void *data, struct wl_callback *cb, uint32_t time
         wl_surface_damage(wind->surface, 0, 0, SDL_MAX_SINT32, SDL_MAX_SINT32);
     }
 
-    if (wind->shell_surface_type == WAYLAND_SHELL_SURFACE_TYPE_XDG_TOPLEVEL) {
-        if (wind->pending_config_ack) {
-            wind->pending_config_ack = false;
-            ConfigureWindowGeometry(wind->sdlwindow);
-            xdg_surface_ack_configure(wind->shell_surface.xdg.surface, wind->shell_surface.xdg.serial);
-        }
-    } else {
+    wind->pending_state_commit = false;
+
+    // Send deferred resize events.
+    if (wind->resizing) {
         wind->resizing = false;
+        ConfigureWindowGeometry(wind->sdlwindow);
+        wind->resizing = true;
     }
 
     if (wind->shell_surface_status == WAYLAND_SHELL_SURFACE_STATUS_WAITING_FOR_FRAME) {
@@ -708,6 +961,11 @@ static void surface_frame_done(void *data, struct wl_callback *cb, uint32_t time
                     Wayland_SetWindowModal(SDL_GetVideoDevice(), w, true);
                 }
             }
+        }
+
+        // If this is a popup window, see if it should get keyboard focus.
+        if ((wind->sdlwindow->flags & SDL_WINDOW_POPUP_MENU) && !(wind->sdlwindow->flags & SDL_WINDOW_NOT_FOCUSABLE)) {
+            SetKeyboardFocus(wind->sdlwindow, true);
         }
 
         /* If the window was initially set to the suspended state, send the occluded event now,
@@ -727,43 +985,13 @@ static const struct wl_callback_listener surface_frame_listener = {
     surface_frame_done
 };
 
-static const struct wl_callback_listener gles_swap_frame_listener;
-
-static void gles_swap_frame_done(void *data, struct wl_callback *cb, uint32_t time)
-{
-    SDL_WindowData *wind = (SDL_WindowData *)data;
-    SDL_SetAtomicInt(&wind->swap_interval_ready, 1); // mark window as ready to present again.
-
-    // reset this callback to fire again once a new frame was presented and compositor wants the next one.
-    wind->gles_swap_frame_callback = wl_surface_frame(wind->gles_swap_frame_surface_wrapper);
-    wl_callback_destroy(cb);
-    wl_callback_add_listener(wind->gles_swap_frame_callback, &gles_swap_frame_listener, data);
-}
-
-static const struct wl_callback_listener gles_swap_frame_listener = {
-    gles_swap_frame_done
-};
-
 static void handle_xdg_surface_configure(void *data, struct xdg_surface *xdg, uint32_t serial)
 {
     SDL_WindowData *wind = (SDL_WindowData *)data;
     SDL_Window *window = wind->sdlwindow;
 
-    /* Interactive resizes are throttled by acking and committing only the most recent configuration at
-     * the next frame callback, or certain combinations of clients and compositors can exhibit severe lag
-     * when resizing.
-     */
-    wind->shell_surface.xdg.serial = serial;
-    if (!wind->resizing) {
-        wind->pending_config_ack = false;
-        ConfigureWindowGeometry(window);
-        xdg_surface_ack_configure(xdg, serial);
-    } else if (!wind->pending_config_ack) {
-        wind->pending_config_ack = true;
-
-        // Always send an exposure event during a new frame to ensure forward progress if the frame callback already occurred.
-        SDL_SendWindowEvent(window, SDL_EVENT_WINDOW_EXPOSED, 0, 0);
-    }
+    ConfigureWindowGeometry(window);
+    xdg_surface_ack_configure(xdg, serial);
 
     if (wind->shell_surface_status == WAYLAND_SHELL_SURFACE_STATUS_WAITING_FOR_CONFIGURE) {
         wind->shell_surface_status = WAYLAND_SHELL_SURFACE_STATUS_WAITING_FOR_FRAME;
@@ -774,11 +1002,123 @@ static const struct xdg_surface_listener _xdg_surface_listener = {
     handle_xdg_surface_configure
 };
 
-static void handle_xdg_toplevel_configure(void *data,
-                                          struct xdg_toplevel *xdg_toplevel,
-                                          int32_t width,
-                                          int32_t height,
-                                          struct wl_array *states)
+static void ApplyGeometryLimits(SDL_Window *window, int req_w, int req_h, int *out_w, int *out_h, bool resizing)
+{
+    SDL_WindowData *wind = window->internal;
+
+    int w = req_w;
+    int h = req_h;
+    const float aspect = (float)req_w / (float)req_h;
+
+    /* If adjusting for aspect causes the adjusted dimension to exceed the min/max limit, clamp to the limit
+     * and attempt to adjust the opposite dimension to compensate.
+     */
+    if (!resizing || (wind->resize_edge & WAYLAND_RESIZE_EDGE_CORNER) == WAYLAND_RESIZE_EDGE_CORNER) {
+        if (window->min_aspect != 0.f && aspect < window->min_aspect) {
+            h = SDL_max(SDL_lroundf((float)req_w / window->min_aspect), 1);
+
+            if (h < window->min_h) {
+                w = SDL_max(SDL_lroundf((float)window->min_h * window->min_aspect), 1);
+            }
+            if (window->max_h && h > window->max_h) {
+                w = SDL_max(SDL_lroundf((float)window->max_h * window->min_aspect), 1);
+            }
+        } else if (window->max_aspect != 0.f && aspect > window->max_aspect) {
+            w = SDL_max(SDL_lroundf((float)req_h * window->max_aspect), 1);
+
+            if (w < window->min_w) {
+                h = SDL_max(SDL_lroundf((float)window->min_w / window->max_aspect), 1);
+            }
+            if (window->max_w && w > window->max_w) {
+                h = SDL_max(SDL_lroundf((float)window->max_w / window->max_aspect), 1);
+            }
+        }
+    } else if (wind->resize_edge & WAYLAND_RESIZE_EDGE_LR) {
+        if (window->min_aspect != 0.f && aspect < window->min_aspect) {
+            h = SDL_max(SDL_lroundf((float)req_w / window->min_aspect), 1);
+
+            if (h < window->min_h) {
+                w = SDL_max(SDL_lroundf((float)window->min_h * window->min_aspect), 1);
+            }
+            if (window->max_h && h > window->max_h) {
+                w = SDL_max(SDL_lroundf((float)window->max_h * window->min_aspect), 1);
+            }
+        } else if (window->max_aspect != 0.f && aspect > window->max_aspect) {
+            h = SDL_max(SDL_lroundf((float)req_w / window->max_aspect), 1);
+
+            if (h < window->min_h) {
+                w = SDL_max(SDL_lroundf((float)window->min_h * window->max_aspect), 1);
+            }
+            if (window->max_h && h > window->max_h) {
+                w = SDL_max(SDL_lroundf((float)window->max_h * window->max_aspect), 1);
+            }
+        }
+    } else if (wind->resize_edge & WAYLAND_RESIZE_EDGE_TB) {
+        if (window->min_aspect != 0.f && aspect < window->min_aspect) {
+            w = SDL_max(SDL_lroundf((float)req_h * window->min_aspect), 1);
+
+            if (w < window->min_w) {
+                h = SDL_max(SDL_lroundf((float)window->min_w / window->min_aspect), 1);
+            }
+            if (window->max_w && w > window->max_w) {
+                h = SDL_max(SDL_lroundf((float)window->max_w / window->min_aspect), 1);
+            }
+        } else if (window->max_aspect != 0.f && aspect > window->max_aspect) {
+            w = SDL_max(SDL_lroundf((float)req_h * window->max_aspect), 1);
+
+            if (w < window->min_w) {
+                h = SDL_max(SDL_lroundf((float)window->min_w / window->max_aspect), 1);
+            }
+            if (window->max_w && w > window->max_w) {
+                h = SDL_max(SDL_lroundf((float)window->max_w / window->max_aspect), 1);
+            }
+        }
+    }
+
+    if (window->max_w) {
+        w = SDL_min(w, window->max_w);
+    }
+    *out_w = SDL_max(w, window->min_w);
+
+    if (window->max_h) {
+        h = SDL_min(h, window->max_h);
+    }
+    *out_h = SDL_max(h, window->min_h);
+
+}
+
+static void DetermineResizeAxis(SDL_WindowData *wind, int width, int height, bool resizing)
+{
+    /* Try to determine the axis along which the window is being resized.
+     *
+     * Every compositor is different, and some will start sending strange values once the resize
+     * begins, so only the first change is safe to try and determine the resize edge.
+     *
+     * Some compositors don't send a configure event with the resize flag cleared when the resize ends,
+     * so a reset timer is required.
+     */
+    if (resizing) {
+        const Uint64 now = SDL_GetTicksNS();
+        if (now >= wind->last_resize_event_time_ns + SDL_MS_TO_NS(500)) {
+            wind->resize_edge = 0;
+        }
+
+        wind->last_resize_event_time_ns = now;
+
+        if (!wind->resize_edge) {
+            if (width != wind->last_configure.width || !height) {
+                wind->resize_edge |= WAYLAND_RESIZE_EDGE_LR;
+            }
+            if (height != wind->last_configure.height || !width) {
+                wind->resize_edge |= WAYLAND_RESIZE_EDGE_TB;
+            }
+        }
+    } else {
+        wind->resize_edge = 0;
+    }
+}
+
+static void handle_xdg_toplevel_configure(void *data, struct xdg_toplevel *xdg_toplevel, int32_t width, int32_t height, struct wl_array *states)
 {
     SDL_WindowData *wind = (SDL_WindowData *)data;
     SDL_Window *window = wind->sdlwindow;
@@ -835,6 +1175,24 @@ static void handle_xdg_toplevel_configure(void *data,
         }
     }
 
+    /* Configure sizes are in window geometry space; add the border insets, if any, to get
+     * the surface size. Maximized and fullscreen windows must use the configured size as-is,
+     * so a change in inset applicability requires re-adopting even an unchanged size, and
+     * sizes adopted from the cached window size are converted back to geometry space for
+     * the last_configure store.
+     */
+    const bool insets_apply = wind->enable_insets && !fullscreen && !maximized;
+
+    // When resizing, dimensions other than 0 are a maximum.
+    const bool new_configure_size = width != wind->last_configure.width || height != wind->last_configure.height ||
+                                    insets_apply != wind->last_configure.insets_apply;
+
+    BorderInsets insets = { 0, 0, 0, 0 };
+    if (insets_apply) {
+        GetBorderInsets(window, &insets);
+    }
+
+    DetermineResizeAxis(wind, width, height, resizing);
     UpdateWindowFullscreen(window, fullscreen);
 
     /* Always send a maximized/restore event; if the event is redundant it will
@@ -859,51 +1217,82 @@ static void handle_xdg_toplevel_configure(void *data,
         /* xdg_toplevel spec states that this is a suggestion.
          * Ignore if less than or greater than max/min size.
          */
-        if (window->flags & SDL_WINDOW_RESIZABLE) {
-            if (width == 0 || height == 0) {
+        if ((window->flags & SDL_WINDOW_RESIZABLE) || maximized || tiled) {
+            if (!width) {
                 /* This happens when the compositor indicates that the size is
                  * up to the client, so use the cached window size here.
                  */
                 if (floating) {
                     width = window->floating.w;
-                    height = window->floating.h;
 
                     // Clamp the window to the toplevel bounds, if any are set.
-                    if (wind->shell_surface_status == WAYLAND_SHELL_SURFACE_STATUS_WAITING_FOR_CONFIGURE &&
-                        wind->toplevel_bounds.width && wind->toplevel_bounds.height) {
-                        width = SDL_min(wind->toplevel_bounds.width, width);
-                        height = SDL_min(wind->toplevel_bounds.height, height);
+                    if (wind->shell_surface_status == WAYLAND_SHELL_SURFACE_STATUS_WAITING_FOR_CONFIGURE && wind->toplevel_bounds.width) {
+                        if (!wind->scale_to_display) {
+                            width = SDL_min(wind->toplevel_bounds.width, width);
+                        } else {
+                            width = SDL_min(PointToPixel(window, wind->toplevel_bounds.width), width);
+                        }
                     }
                 } else {
                     width = window->windowed.w;
-                    height = window->windowed.h;
                 }
 
                 if (!wind->scale_to_display) {
                     wind->requested.logical_width = width;
-                    wind->requested.logical_height = height;
                 } else {
                     wind->requested.pixel_width = width;
-                    wind->requested.pixel_height = height;
                     width = wind->requested.logical_width = PixelToPoint(window, width);
-                    height = wind->requested.logical_height = PixelToPoint(window, height);
                 }
-            } else {
+                width = SDL_max(width - (insets.left + insets.right), 1);
+            } else if (new_configure_size) {
                 /* Don't apply the supplied dimensions if they haven't changed from the last configuration
                  * event, or a newer size set programmatically can be overwritten by old data.
                  */
-                if (width != wind->last_configure.width || height != wind->last_configure.height) {
-                    wind->requested.logical_width = width;
-                    wind->requested.logical_height = height;
 
-                    if (wind->scale_to_display) {
-                        wind->requested.pixel_width = PointToPixel(window, width);
-                        wind->requested.pixel_height = PointToPixel(window, height);
+                wind->requested.logical_width = width + (insets.left + insets.right);
+
+                if (wind->scale_to_display) {
+                    wind->requested.pixel_width = PointToPixel(window, wind->requested.logical_width);
+                }
+            }
+            if (!height) {
+                /* This happens when the compositor indicates that the size is
+                 * up to the client, so use the cached window size here.
+                 */
+                if (floating) {
+                    height = window->floating.h;
+
+                    // Clamp the window to the toplevel bounds, if any are set.
+                    if (wind->shell_surface_status == WAYLAND_SHELL_SURFACE_STATUS_WAITING_FOR_CONFIGURE && wind->toplevel_bounds.height) {
+                        if (!wind->scale_to_display) {
+                            height = SDL_min(wind->toplevel_bounds.height, height);
+                        } else {
+                            height = SDL_min(PointToPixel(window, wind->toplevel_bounds.height), height);
+                        }
                     }
+                } else {
+                    height = window->windowed.h;
+                }
+
+                if (!wind->scale_to_display) {
+                    wind->requested.logical_height = height;
+                } else {
+                    wind->requested.pixel_height = height;
+                    height = wind->requested.logical_height = PixelToPoint(window, height);
+                }
+                height = SDL_max(height - (insets.top + insets.bottom), 1);
+            } else if (new_configure_size) {
+                /* Don't apply the supplied dimensions if they haven't changed from the last configuration
+                 * event, or a newer size set programmatically can be overwritten by old data.
+                 */
+                wind->requested.logical_height = height + (insets.top + insets.bottom);
+
+                if (wind->scale_to_display) {
+                    wind->requested.pixel_height = PointToPixel(window, wind->requested.logical_height);
                 }
             }
         } else {
-            /* If we're a fixed-size window, we know our size for sure.
+            /* If we're a fixed-size, non-maximized window, we know our size for sure.
              * Always assume the configure is wrong.
              */
             if (!wind->scale_to_display) {
@@ -915,60 +1304,33 @@ static void handle_xdg_toplevel_configure(void *data,
                 width = wind->requested.logical_width = PixelToPoint(window, window->floating.w);
                 height = wind->requested.logical_height = PixelToPoint(window, window->floating.h);
             }
+            width = SDL_max(width - (insets.left + insets.right), 1);
+            height = SDL_max(height - (insets.top + insets.bottom), 1);
         }
 
-        /* Notes on the spec:
+        /* Notes on the spec and implementations:
          *
          * - The content limits are only a hint, which the compositor is free to ignore,
          *   so apply them manually when appropriate.
          *
-         * - Maximized windows must have their exact dimensions respected, thus they must
-         *   not be resized, or a protocol violation can occur.
-         *
-         * - When resizing a window, the width/height are maximum values, so aspect ratio
-         *   correction can't resize beyond the existing dimensions, or a protocol violation
-         *   can occur. In practice, nothing seems to kill clients that do this, but doing
-         *   so causes GNOME to glitch out.
+         * - Only floating windows are truly safe to resize: maximized windows must have
+         *   their exact dimensions respected, or a protocol violation can occur, and tiled
+         *   windows can technically use dimensions smaller than the ones supplied by the
+         *   compositor, but doing so can cause visual glitches and odd behavior. In these cases
+         *   it's best to use the supplied dimensions and use a viewport + mask to enforce the
+         *   size limits and/or aspect ratio.
          */
-        if (!maximized) {
+        if (floating) {
             if (!wind->scale_to_display) {
-                if (window->max_w > 0) {
-                    wind->requested.logical_width = SDL_min(wind->requested.logical_width, window->max_w);
-                }
-                wind->requested.logical_width = SDL_max(wind->requested.logical_width, window->min_w);
-
-                if (window->max_h > 0) {
-                    wind->requested.logical_height = SDL_min(wind->requested.logical_height, window->max_h);
-                }
-                wind->requested.logical_height = SDL_max(wind->requested.logical_height, window->min_h);
-
-                // Aspect correction.
-                const float aspect = (float)wind->requested.logical_width / (float)wind->requested.logical_height;
-
-                if (window->min_aspect != 0.f && aspect < window->min_aspect) {
-                    wind->requested.logical_height = SDL_max(SDL_lroundf((float)wind->requested.logical_width / window->min_aspect), 1);
-                } else if (window->max_aspect != 0.f && aspect > window->max_aspect) {
-                    wind->requested.logical_width = SDL_max(SDL_lroundf((float)wind->requested.logical_height * window->max_aspect), 1);
-                }
+                ApplyGeometryLimits(window,
+                                    wind->requested.logical_width, wind->requested.logical_height,
+                                    &wind->requested.logical_width, &wind->requested.logical_height,
+                                    resizing);
             } else {
-                if (window->max_w > 0) {
-                    wind->requested.pixel_width = SDL_min(wind->requested.pixel_width, window->max_w);
-                }
-                wind->requested.pixel_width = SDL_max(wind->requested.pixel_width, window->min_w);
-
-                if (window->max_h > 0) {
-                    wind->requested.pixel_height = SDL_min(wind->requested.pixel_height, window->max_h);
-                }
-                wind->requested.pixel_height = SDL_max(wind->requested.pixel_height, window->min_h);
-
-                // Aspect correction.
-                const float aspect = (float)wind->requested.pixel_width / (float)wind->requested.pixel_height;
-
-                if (window->min_aspect != 0.f && aspect < window->min_aspect) {
-                    wind->requested.pixel_height = SDL_max(SDL_lroundf((float)wind->requested.pixel_width / window->min_aspect), 1);
-                } else if (window->max_aspect != 0.f && aspect > window->max_aspect) {
-                    wind->requested.pixel_width = SDL_max(SDL_lroundf((float)wind->requested.pixel_height * window->max_aspect), 1);
-                }
+                ApplyGeometryLimits(window,
+                                    wind->requested.pixel_width, wind->requested.pixel_height,
+                                    &wind->requested.pixel_width, &wind->requested.pixel_height,
+                                    resizing);
 
                 wind->requested.logical_width = PixelToPoint(window, wind->requested.pixel_width);
                 wind->requested.logical_height = PixelToPoint(window, wind->requested.pixel_height);
@@ -992,11 +1354,12 @@ static void handle_xdg_toplevel_configure(void *data,
 
     wind->last_configure.width = width;
     wind->last_configure.height = height;
+    wind->last_configure.insets_apply = insets_apply;
     wind->floating = floating;
     wind->suspended = suspended;
     wind->active = active;
-    window->tiled = tiled;
     wind->resizing = resizing;
+    window->tiled = tiled;
 }
 
 static void handle_xdg_toplevel_close(void *data, struct xdg_toplevel *xdg_toplevel)
@@ -1194,6 +1557,9 @@ static void LibdecorGetMinContentSize(struct libdecor_frame *frame, int *min_w, 
 #elif SDL_LIBDECOR_CHECK_VERSION(0, 2, 0)
     libdecor_frame_get_min_content_size(frame, min_w, min_h);
 #endif
+
+    *min_w = SDL_max(*min_w, 1);
+    *min_h = SDL_max(*min_h, 1);
 }
 
 static void decoration_frame_configure(struct libdecor_frame *frame,
@@ -1206,7 +1572,6 @@ static void decoration_frame_configure(struct libdecor_frame *frame,
     enum libdecor_window_state window_state;
     int width, height;
 
-    bool prev_fullscreen = wind->is_fullscreen;
     bool active = false;
     bool fullscreen = false;
     bool maximized = false;
@@ -1217,10 +1582,6 @@ static void decoration_frame_configure(struct libdecor_frame *frame,
 
     static const enum libdecor_window_state tiled_states = (LIBDECOR_WINDOW_STATE_TILED_LEFT | LIBDECOR_WINDOW_STATE_TILED_RIGHT |
                                                             LIBDECOR_WINDOW_STATE_TILED_TOP | LIBDECOR_WINDOW_STATE_TILED_BOTTOM);
-
-    if (wind->shell_surface_status == WAYLAND_SHELL_SURFACE_STATUS_WAITING_FOR_CONFIGURE) {
-        LibdecorGetMinContentSize(frame, &wind->system_limits.min_width, &wind->system_limits.min_height);
-    }
 
     // Window State
     if (libdecor_configuration_get_window_state(configuration, &window_state)) {
@@ -1288,8 +1649,8 @@ static void decoration_frame_configure(struct libdecor_frame *frame,
             }
         }
     } else {
-        if (!(window->flags & SDL_WINDOW_RESIZABLE)) {
-            /* If we're a fixed-size window, we know our size for sure.
+        if (!(window->flags & SDL_WINDOW_RESIZABLE) && !maximized && !tiled) {
+            /* If we're a fixed-size, non-maximized, non-tiled window, we know our size for sure.
              * Always assume the configure is wrong.
              */
             if (!wind->scale_to_display) {
@@ -1314,32 +1675,81 @@ static void decoration_frame_configure(struct libdecor_frame *frame,
              */
             if ((floating && (!wind->floating && !(window->flags & SDL_WINDOW_BORDERLESS))) ||
                 !libdecor_configuration_get_content_size(configuration, frame, &width, &height)) {
+                width = 0;
+                height = 0;
+            }
+
+            const bool new_configure_size = width != wind->last_configure.width || height != wind->last_configure.height;
+            DetermineResizeAxis(wind, width, height, resizing);
+
+            if (!width) {
                 /* This happens when we're being restored from a non-floating state,
                  * or the compositor indicates that the size is up to the client, so
                  * used the cached window size here.
                  */
                 if (floating) {
                     width = window->floating.w;
-                    height = window->floating.h;
 
                     // Clamp the window to the toplevel bounds, if any are set.
-                    if (wind->shell_surface_status == WAYLAND_SHELL_SURFACE_STATUS_WAITING_FOR_CONFIGURE &&
-                        wind->toplevel_bounds.width && wind->toplevel_bounds.height) {
-                        width = SDL_min(wind->toplevel_bounds.width, width);
-                        height = SDL_min(wind->toplevel_bounds.height, height);
+                    if (wind->shell_surface_status == WAYLAND_SHELL_SURFACE_STATUS_WAITING_FOR_CONFIGURE && wind->toplevel_bounds.width) {
+                        if (!wind->scale_to_display) {
+                            width = SDL_min(wind->toplevel_bounds.width, width);
+                        } else {
+                            width = SDL_min(PointToPixel(window, wind->toplevel_bounds.width), width);
+                        }
                     }
                 } else {
                     width = window->windowed.w;
-                    height = window->windowed.h;
                 }
 
                 if (!wind->scale_to_display) {
                     wind->requested.logical_width = width;
-                    wind->requested.logical_height = height;
                 } else {
                     wind->requested.pixel_width = width;
-                    wind->requested.pixel_height = height;
                     width = wind->requested.logical_width = PixelToPoint(window, width);
+                }
+            } else {
+                /* Don't apply the supplied dimensions if they haven't changed from the last configuration
+                 * event, or a newer size set programmatically can be overwritten by old data.
+                 *
+                 * If a client takes a long time to present the first frame after creating the window, a
+                 * configure event to set the suspended state may arrive with the content size increased
+                 * by the decoration dimensions, which should also be ignored.
+                 */
+                if (new_configure_size &&
+                    !(wind->shell_surface_status == WAYLAND_SHELL_SURFACE_STATUS_WAITING_FOR_FRAME && wind->suspended != suspended)) {
+                    wind->requested.logical_width = width;
+
+                    if (wind->scale_to_display) {
+                        wind->requested.pixel_width = PointToPixel(window, width);
+                    }
+                }
+            }
+
+            if (!height) {
+                /* This happens when we're being restored from a non-floating state,
+                 * or the compositor indicates that the size is up to the client, so
+                 * used the cached window size here.
+                 */
+                if (floating) {
+                    height = window->floating.h;
+
+                    // Clamp the window to the toplevel bounds, if any are set.
+                    if (wind->shell_surface_status == WAYLAND_SHELL_SURFACE_STATUS_WAITING_FOR_CONFIGURE && wind->toplevel_bounds.height) {
+                        if (!wind->scale_to_display) {
+                            height = SDL_min(wind->toplevel_bounds.height, height);
+                        } else {
+                            height = SDL_min(PointToPixel(window, wind->toplevel_bounds.height), height);
+                        }
+                    }
+                } else {
+                    height = window->windowed.h;
+                }
+
+                if (!wind->scale_to_display) {
+                    wind->requested.logical_height = height;
+                } else {
+                    wind->requested.pixel_height = height;
                     height = wind->requested.logical_height = PixelToPoint(window, height);
                 }
             } else {
@@ -1350,71 +1760,53 @@ static void decoration_frame_configure(struct libdecor_frame *frame,
                  * configure event to set the suspended state may arrive with the content size increased
                  * by the decoration dimensions, which should also be ignored.
                  */
-                if ((width != wind->last_configure.width || height != wind->last_configure.height) &&
+                if (new_configure_size &&
                     !(wind->shell_surface_status == WAYLAND_SHELL_SURFACE_STATUS_WAITING_FOR_FRAME && wind->suspended != suspended)) {
-                    wind->requested.logical_width = width;
                     wind->requested.logical_height = height;
 
                     if (wind->scale_to_display) {
-                        wind->requested.pixel_width = PointToPixel(window, width);
                         wind->requested.pixel_height = PointToPixel(window, height);
                     }
                 }
             }
         }
 
-        /* Notes on the spec:
+        /* Libdecor can set arbitrary minimum sizes that don't match the requested minimum size, and there's no
+         * indication when this happens, so the minimum values need to be queried on every configure event.
+         *
+         * For non-resizable windows, this just returns the fixed-size, which can break programmatic resizes.
+         */
+        if (window->flags & SDL_WINDOW_RESIZABLE) {
+            LibdecorGetMinContentSize(frame, &wind->system_limits.min_width, &wind->system_limits.min_height);
+        }
+
+        /* Notes on the spec and implementations:
          *
          * - The content limits are only a hint, which the compositor is free to ignore,
          *   so apply them manually when appropriate.
          *
-         * - Maximized windows must have their exact dimensions respected, thus they must
-         *   not be resized, or a protocol violation can occur.
-         *
-         * - When resizing a window, the width/height are maximum values, so aspect ratio
-         *   correction can't resize beyond the existing dimensions, or a protocol violation
-         *   can occur. In practice, nothing seems to kill clients that do this, but doing
-         *   so causes GNOME to glitch out.
+         * - Only floating windows are truly safe to resize: maximized windows must have
+         *   their exact dimensions respected, or a protocol violation can occur, and tiled
+         *   windows can technically use dimensions smaller than the ones supplied by the
+         *   compositor, but doing so can cause odd behavior. In these cases it's best to use
+         *   the supplied dimensions and use a viewport + mask to enforce the size limits and/or
+         *   aspect ratio.
          */
-        if (!maximized) {
+        if (floating) {
+            // Clamp to the system minimums queried earlier, as libdecor sometimes sends sizes below this.
+            wind->requested.logical_width = SDL_max(wind->requested.logical_width, wind->system_limits.min_width);
+            wind->requested.logical_height = SDL_max(wind->requested.logical_height, wind->system_limits.min_height);
+
             if (!wind->scale_to_display) {
-                if (window->max_w > 0) {
-                    wind->requested.logical_width = SDL_min(wind->requested.logical_width, window->max_w);
-                }
-                wind->requested.logical_width = SDL_max(wind->requested.logical_width, window->min_w);
-
-                if (window->max_h > 0) {
-                    wind->requested.logical_height = SDL_min(wind->requested.logical_height, window->max_h);
-                }
-                wind->requested.logical_height = SDL_max(wind->requested.logical_height, window->min_h);
-
-                // Aspect correction.
-                const float aspect = (float)wind->requested.logical_width / (float)wind->requested.logical_height;
-
-                if (window->min_aspect != 0.f && aspect < window->min_aspect) {
-                    wind->requested.logical_height = SDL_max(SDL_lroundf((float)wind->requested.logical_width / window->min_aspect), 1);
-                } else if (window->max_aspect != 0.f && aspect > window->max_aspect) {
-                    wind->requested.logical_width = SDL_max(SDL_lroundf((float)wind->requested.logical_height * window->max_aspect), 1);
-                }
+                ApplyGeometryLimits(window,
+                                    wind->requested.logical_width, wind->requested.logical_height,
+                                    &wind->requested.logical_width, &wind->requested.logical_height,
+                                    resizing);
             } else {
-                if (window->max_w > 0) {
-                    wind->requested.pixel_width = SDL_min(wind->requested.pixel_width, window->max_w);
-                }
-                wind->requested.pixel_width = SDL_max(wind->requested.pixel_width, window->min_w);
-
-                if (window->max_h > 0) {
-                    wind->requested.pixel_height = SDL_min(wind->requested.pixel_height, window->max_h);
-                }
-                wind->requested.pixel_height = SDL_max(wind->requested.pixel_height, window->min_h);
-
-                // Aspect correction.
-                const float aspect = (float)wind->requested.pixel_width / (float)wind->requested.pixel_height;
-
-                if (window->min_aspect != 0.f && aspect < window->min_aspect) {
-                    wind->requested.pixel_height = SDL_max(SDL_lroundf((float)wind->requested.pixel_width / window->min_aspect), 1);
-                } else if (window->max_aspect != 0.f && aspect > window->max_aspect) {
-                    wind->requested.pixel_width = SDL_max(SDL_lroundf((float)wind->requested.pixel_height * window->max_aspect), 1);
-                }
+                ApplyGeometryLimits(window,
+                                    wind->requested.pixel_width, wind->requested.pixel_height,
+                                    &wind->requested.pixel_width, &wind->requested.pixel_height,
+                                    resizing);
 
                 wind->requested.logical_width = PixelToPoint(window, wind->requested.pixel_width);
                 wind->requested.logical_height = PixelToPoint(window, wind->requested.pixel_height);
@@ -1423,14 +1815,13 @@ static void decoration_frame_configure(struct libdecor_frame *frame,
     }
 
     // Store the new state.
-    const bool started_resize = !wind->resizing && resizing;
     wind->last_configure.width = width;
     wind->last_configure.height = height;
     wind->floating = floating;
     wind->suspended = suspended;
     wind->active = active;
-    window->tiled = tiled;
     wind->resizing = resizing;
+    window->tiled = tiled;
 
     // Update the window manager capabilities.
 #if SDL_LIBDECOR_CHECK_VERSION(0, 3, 0)
@@ -1450,38 +1841,14 @@ static void decoration_frame_configure(struct libdecor_frame *frame,
     }
 #endif
 
-    if (!wind->resizing || started_resize) {
-        /* Calculate the new window geometry and commit the changes on the libdecor side.
-         *
-         * XXX: This will potentially leave un-acked configurations, but libdecor invalidates the
-         *      configuration upon returning from the frame event, so there is nothing that can be
-         *      done, unless libdecor adds the ability to copy or refcount the configuration state
-         *      to apply later.
-         */
-        ConfigureWindowGeometry(window);
-        struct libdecor_state *state = libdecor_state_new(wind->current.logical_width, wind->current.logical_height);
-        libdecor_frame_commit(frame, state, configuration);
-        libdecor_state_free(state);
-
-        // Always send an exposure event during a new frame to ensure forward progress if the frame callback already occurred.
-        if (started_resize) {
-            SDL_SendWindowEvent(window, SDL_EVENT_WINDOW_EXPOSED, 0, 0);
-        }
-    }
+    // Calculate the new window geometry and commit the changes on the libdecor side.
+    ConfigureWindowGeometry(window);
+    struct libdecor_state *state = libdecor_state_new(wind->current.logical_width, wind->current.logical_height);
+    libdecor_frame_commit(frame, state, configuration);
+    libdecor_state_free(state);
 
     if (wind->shell_surface_status == WAYLAND_SHELL_SURFACE_STATUS_WAITING_FOR_CONFIGURE) {
         wind->shell_surface_status = WAYLAND_SHELL_SURFACE_STATUS_WAITING_FOR_FRAME;
-    }
-
-    /* Update the resize capability if this config event was the result of the
-     * compositor taking a window out of fullscreen. Since this will change the
-     * capabilities and commit a new frame state with the last known content
-     * dimension, this has to be called after the new state has been committed
-     * and the new content dimensions were updated.
-     */
-    if (prev_fullscreen && !wind->is_fullscreen) {
-        Wayland_SetWindowResizable(SDL_GetVideoDevice(), window,
-                                   !!(window->flags & SDL_WINDOW_RESIZABLE));
     }
 }
 
@@ -1526,7 +1893,7 @@ static struct libdecor_frame_interface libdecor_frame_interface = {
 };
 #endif
 
-static void Wayland_HandlePreferredScaleChanged(SDL_WindowData *window_data, double factor)
+static void HandlePreferredScaleChanged(SDL_WindowData *window_data, double factor)
 {
     const double old_factor = window_data->scale_factor;
 
@@ -1549,10 +1916,13 @@ static void Wayland_HandlePreferredScaleChanged(SDL_WindowData *window_data, dou
                  * incorrectly change size when moved between displays with differing scale factors.
                  *
                  * Store the last requested logical size as the last configure size, so a configure event
-                 * with the old size will be ignored.
+                 * with the old size will be ignored. Configure sizes are in window geometry space,
+                 * so subtract any border insets.
                  */
-                window_data->last_configure.width = window_data->requested.logical_width;
-                window_data->last_configure.height = window_data->requested.logical_height;
+                BorderInsets insets;
+                GetBorderInsets(window_data->sdlwindow, &insets);
+                window_data->last_configure.width = SDL_max(window_data->requested.logical_width - (insets.left + insets.right), 1);
+                window_data->last_configure.height = SDL_max(window_data->requested.logical_height - (insets.top + insets.bottom), 1);
 
                 window_data->requested.logical_width = PixelToPoint(window_data->sdlwindow, window_data->requested.pixel_width);
                 window_data->requested.logical_height = PixelToPoint(window_data->sdlwindow, window_data->requested.pixel_height);
@@ -1569,10 +1939,9 @@ static void Wayland_HandlePreferredScaleChanged(SDL_WindowData *window_data, dou
     }
 }
 
-static void Wayland_MaybeUpdateScaleFactor(SDL_WindowData *window)
+static void MaybeUpdateScaleFactor(SDL_WindowData *window)
 {
     double factor;
-    int i;
 
     /* If the fractional scale protocol is present or the core protocol supports the
      * preferred buffer scale event, the compositor will explicitly tell the application
@@ -1586,7 +1955,7 @@ static void Wayland_MaybeUpdateScaleFactor(SDL_WindowData *window)
     if (window->num_outputs != 0) {
         // Check every display's factor, use the highest
         factor = 0.0;
-        for (i = 0; i < window->num_outputs; i++) {
+        for (int i = 0; i < window->num_outputs; i++) {
             SDL_DisplayData *internal = window->outputs[i];
             factor = SDL_max(factor, internal->scale_factor);
         }
@@ -1595,7 +1964,7 @@ static void Wayland_MaybeUpdateScaleFactor(SDL_WindowData *window)
         factor = window->scale_factor;
     }
 
-    Wayland_HandlePreferredScaleChanged(window, factor);
+    HandlePreferredScaleChanged(window, factor);
 }
 
 void Wayland_RemoveOutputFromWindow(SDL_WindowData *window, SDL_DisplayData *display_data)
@@ -1618,8 +1987,8 @@ void Wayland_RemoveOutputFromWindow(SDL_WindowData *window, SDL_DisplayData *dis
         SDL_free(window->outputs);
         window->outputs = NULL;
     } else if (!window->is_fullscreen || window->num_outputs == 1) {
-        Wayland_move_window(window->sdlwindow);
-        Wayland_MaybeUpdateScaleFactor(window);
+        Wayland_UpdateWindowPosition(window->sdlwindow);
+        MaybeUpdateScaleFactor(window);
     }
 }
 
@@ -1629,7 +1998,7 @@ static void handle_surface_enter(void *data, struct wl_surface *surface, struct 
     SDL_DisplayData *internal = wl_output_get_user_data(output);
     SDL_DisplayData **new_outputs;
 
-    if (!SDL_WAYLAND_own_output(output) || !SDL_WAYLAND_own_surface(surface)) {
+    if (!Wayland_OwnsOutput(output) || !Wayland_OwnsSurface(surface)) {
         return;
     }
 
@@ -1643,8 +2012,8 @@ static void handle_surface_enter(void *data, struct wl_surface *surface, struct 
 
     // Update the scale factor after the move so that fullscreen outputs are updated.
     if (!window->is_fullscreen || window->num_outputs == 1) {
-        Wayland_move_window(window->sdlwindow);
-        Wayland_MaybeUpdateScaleFactor(window);
+        Wayland_UpdateWindowPosition(window->sdlwindow);
+        MaybeUpdateScaleFactor(window);
     }
 }
 
@@ -1652,7 +2021,7 @@ static void handle_surface_leave(void *data, struct wl_surface *surface, struct 
 {
     SDL_WindowData *window = (SDL_WindowData *)data;
 
-    if (!SDL_WAYLAND_own_output(output) || !SDL_WAYLAND_own_surface(surface)) {
+    if (!Wayland_OwnsOutput(output) || !Wayland_OwnsSurface(surface)) {
         return;
     }
 
@@ -1668,7 +2037,7 @@ static void handle_surface_preferred_buffer_scale(void *data, struct wl_surface 
      * only listen to this event if the fractional scaling protocol is not present.
      */
     if (!wind->fractional_scale) {
-        Wayland_HandlePreferredScaleChanged(data, (double)factor);
+        HandlePreferredScaleChanged(data, (double)factor);
     }
 }
 
@@ -1687,7 +2056,7 @@ static const struct wl_surface_listener surface_listener = {
 static void handle_fractional_scale_preferred(void *data, struct wp_fractional_scale_v1 *wp_fractional_scale_v1, uint32_t scale)
 {
     const double factor = (double)scale / 120.; // 120 is a magic number defined in the spec as a common denominator
-    Wayland_HandlePreferredScaleChanged(data, factor);
+    HandlePreferredScaleChanged(data, factor);
 }
 
 static const struct wp_fractional_scale_v1_listener fractional_scale_listener = {
@@ -1755,22 +2124,6 @@ static const struct wp_color_management_surface_feedback_v1_listener color_manag
     handle_surface_feedback_preferred_changed,
     handle_surface_feedback_preferred_changed2
 };
-
-static void Wayland_SetKeyboardFocus(SDL_Window *window, bool set_focus)
-{
-    SDL_Window *toplevel = window;
-
-    // Find the toplevel parent
-    while (SDL_WINDOW_IS_POPUP(toplevel)) {
-        toplevel = toplevel->parent;
-    }
-
-    toplevel->keyboard_focus = window;
-
-    if (set_focus && !window->is_hiding && !window->is_destroying) {
-        SDL_SetKeyboardFocus(window);
-    }
-}
 
 bool Wayland_SetWindowHitTest(SDL_Window *window, bool enabled)
 {
@@ -1851,6 +2204,64 @@ bool Wayland_SetWindowModal(SDL_VideoDevice *_this, SDL_Window *window, bool mod
     }
 
     return true;
+}
+
+static void RegisterToplevelForSession(SDL_WindowData *data)
+{
+    struct xdg_toplevel *toplevel = GetToplevelForWindow(data);
+    if (!toplevel) {
+        return;
+    }
+
+    const char *id = SDL_GetStringProperty(data->sdlwindow->props, SDL_PROP_WINDOW_WAYLAND_WINDOW_ID_STRING, NULL);
+    if (id && *id != '\0') {
+        SDL_VideoDevice *viddev = SDL_GetVideoDevice();
+        SDL_VideoData *viddata = viddev->internal;
+
+        if (viddata->xdg_toplevel_tag_manager) {
+            xdg_toplevel_tag_manager_v1_set_toplevel_tag(viddata->xdg_toplevel_tag_manager, toplevel, id);
+        }
+
+        if (viddata->xdg_session_manager) {
+            Wayland_CreateSession(viddata);
+
+            if (viddata->xdg_session) {
+                CHECK_PARAM (true) {
+                    // Windows added to a session must not have a duplicate ID string, or a protocol error will result.
+                    for (SDL_Window *w = viddev->windows; w; w = w->next) {
+                        SDL_WindowData *d = w->internal;
+                        if (d->session_id && SDL_strcmp(d->session_id, id) == 0) {
+                            SDL_LogError(SDL_LOG_CATEGORY_VIDEO, "Duplicate window ID string %s found; window will not be added to session", id);
+                            return;
+                        }
+                    }
+                }
+
+                data->xdg_toplevel_session = xdg_session_v1_restore_toplevel(viddata->xdg_session, toplevel, id);
+                data->session_id = SDL_strdup(id);
+            }
+        }
+    }
+}
+
+static void DestroyToplevelSession(SDL_WindowData *data)
+{
+    SDL_VideoData *viddata = data->waylandData;
+
+    if (data->xdg_toplevel_session) {
+        const char *id = SDL_GetStringProperty(data->sdlwindow->props, SDL_PROP_WINDOW_WAYLAND_WINDOW_ID_STRING, NULL);
+
+        // If the ID string was cleared, remove the window from the session.
+        if (!id || *id == '\0') {
+            xdg_session_v1_remove_toplevel(viddata->xdg_session, data->session_id);
+        }
+
+        xdg_toplevel_session_v1_destroy(data->xdg_toplevel_session);
+        data->xdg_toplevel_session = NULL;
+
+        SDL_free(data->session_id);
+        data->session_id = NULL;
+    }
 }
 
 static void show_hide_sync_handler(void *data, struct wl_callback *callback, uint32_t callback_data)
@@ -1968,7 +2379,6 @@ void Wayland_ShowWindow(SDL_VideoDevice *_this, SDL_Window *window)
 #endif
     if (data->shell_surface_type == WAYLAND_SHELL_SURFACE_TYPE_XDG_TOPLEVEL || data->shell_surface_type == WAYLAND_SHELL_SURFACE_TYPE_XDG_POPUP) {
         data->shell_surface.xdg.surface = xdg_wm_base_get_xdg_surface(c->shell.xdg, data->surface);
-        xdg_surface_set_user_data(data->shell_surface.xdg.surface, data);
         xdg_surface_add_listener(data->shell_surface.xdg.surface, &_xdg_surface_listener, data);
         SDL_SetPointerProperty(SDL_GetWindowProperties(window), SDL_PROP_WINDOW_WAYLAND_XDG_SURFACE_POINTER, data->shell_surface.xdg.surface);
 
@@ -1992,7 +2402,9 @@ void Wayland_ShowWindow(SDL_VideoDevice *_this, SDL_Window *window)
             // Set up the positioner for the popup and configure the constraints
             data->shell_surface.xdg.popup.xdg_positioner = xdg_wm_base_create_positioner(c->shell.xdg);
             xdg_positioner_set_anchor(data->shell_surface.xdg.popup.xdg_positioner, XDG_POSITIONER_ANCHOR_TOP_LEFT);
-            xdg_positioner_set_anchor_rect(data->shell_surface.xdg.popup.xdg_positioner, 0, 0, parent->internal->current.logical_width, parent->internal->current.logical_height);
+            SDL_Rect parent_geometry;
+            GetWindowGeometry(parent->internal, &parent_geometry);
+            xdg_positioner_set_anchor_rect(data->shell_surface.xdg.popup.xdg_positioner, 0, 0, parent_geometry.w, parent_geometry.h);
 
             const Uint32 constraint = window->constrain_popup ? (XDG_POSITIONER_CONSTRAINT_ADJUSTMENT_SLIDE_X | XDG_POSITIONER_CONSTRAINT_ADJUSTMENT_SLIDE_Y) : XDG_POSITIONER_CONSTRAINT_ADJUSTMENT_NONE;
             xdg_positioner_set_constraint_adjustment(data->shell_surface.xdg.popup.xdg_positioner, constraint);
@@ -2024,8 +2436,6 @@ void Wayland_ShowWindow(SDL_VideoDevice *_this, SDL_Window *window)
                 wl_region_add(region, 0, 0, 0, 0);
                 wl_surface_set_input_region(data->surface, region);
                 wl_region_destroy(region);
-            } else if ((window->flags & SDL_WINDOW_POPUP_MENU) && !(window->flags & SDL_WINDOW_NOT_FOCUSABLE)) {
-                Wayland_SetKeyboardFocus(window, true);
             }
 
             SDL_SetPointerProperty(props, SDL_PROP_WINDOW_WAYLAND_XDG_POPUP_POINTER, data->shell_surface.xdg.popup.xdg_popup);
@@ -2059,6 +2469,7 @@ void Wayland_ShowWindow(SDL_VideoDevice *_this, SDL_Window *window)
     }
 
     // Restore state that was set prior to this call
+    RegisterToplevelForSession(data);
     Wayland_SetWindowParent(_this, window, window->parent);
 
     if (window->flags & SDL_WINDOW_MODAL) {
@@ -2074,14 +2485,21 @@ void Wayland_ShowWindow(SDL_VideoDevice *_this, SDL_Window *window)
     if (data->shell_surface_type == WAYLAND_SHELL_SURFACE_TYPE_LIBDECOR) {
         if (data->shell_surface.libdecor.frame) {
             while (data->shell_surface_status == WAYLAND_SHELL_SURFACE_STATUS_WAITING_FOR_CONFIGURE) {
-                if (libdecor_dispatch(c->shell.libdecor, -1) < 0) {
+                /* libdecor_dispatch() with a non-zero timeout will enter a blocking wait even if events
+                 * were already prepared and read into the queue on another thread. It needs to be called
+                 * to run plugin related tasks, but it is not safe to wait for the configure event with it,
+                 * as it can end up blocking indefinitely, even when events were already dispatched.
+                 */
+                if (libdecor_dispatch(c->shell.libdecor, 0) < 0) {
                     if (!Wayland_HandleDisplayDisconnected(_this)) {
                         return;
                     }
                 }
-                if (WAYLAND_wl_display_dispatch_pending(c->display) < 0) {
-                    if (!Wayland_HandleDisplayDisconnected(_this)) {
-                        return;
+                if (data->shell_surface_status == WAYLAND_SHELL_SURFACE_STATUS_WAITING_FOR_CONFIGURE) {
+                    if (WAYLAND_wl_display_dispatch(c->display) < 0) {
+                        if (!Wayland_HandleDisplayDisconnected(_this)) {
+                            return;
+                        }
                     }
                 }
             }
@@ -2116,45 +2534,11 @@ void Wayland_ShowWindow(SDL_VideoDevice *_this, SDL_Window *window)
      * display, because we need to create the decorations before possibly hiding
      * them immediately afterward.
      */
-#ifdef HAVE_LIBDECOR_H
-    if (data->shell_surface_type == WAYLAND_SHELL_SURFACE_TYPE_LIBDECOR) {
-        // Libdecor plugins can enforce minimum window sizes, so adjust if the initial window size is too small.
-        if (window->windowed.w < data->system_limits.min_width ||
-            window->windowed.h < data->system_limits.min_height) {
+    Wayland_SetWindowResizable(_this, window, (window->flags & SDL_WINDOW_RESIZABLE) != 0);
 
-            // Warn if the window frame will be larger than the content surface.
-            SDL_LogWarn(SDL_LOG_CATEGORY_VIDEO,
-                        "Window dimensions (%i, %i) are smaller than the system enforced minimum (%i, %i); window borders will be larger than the content surface.",
-                        window->windowed.w, window->windowed.h, data->system_limits.min_width, data->system_limits.min_height);
-
-            data->current.logical_width = SDL_max(window->windowed.w, data->system_limits.min_width);
-            data->current.logical_height = SDL_max(window->windowed.h, data->system_limits.min_height);
-            CommitLibdecorFrame(window);
-        }
-    }
-#endif
-    Wayland_SetWindowResizable(_this, window, !!(window->flags & SDL_WINDOW_RESIZABLE));
-
-    // We're finally done putting the window together, raise if possible
-    if (c->activation_manager && SDL_GetHintBoolean(SDL_HINT_WINDOW_ACTIVATE_WHEN_SHOWN, true)) {
-        /* if the process was passed an activation token, use it when showing
-         * the initial window.
-         *
-         * Note that we don't check for empty strings, as that is still
-         * considered a valid activation token!
-         */
-        const char *activation_token = SDL_getenv("XDG_ACTIVATION_TOKEN");
-        if (activation_token) {
-            xdg_activation_v1_activate(c->activation_manager,
-                                       activation_token,
-                                       data->surface);
-
-            // Clear this variable, per the protocol's request
-            SDL_unsetenv_unsafe("XDG_ACTIVATION_TOKEN");
-        } else {
-            // Try to generate an activation token for this window.
-            Wayland_RaiseWindow(_this, window);
-        }
+    // We're finally done putting the window together. Try to raise it, if nothing is requesting otherwise.
+    if (!(window->flags & SDL_WINDOW_NOT_FOCUSABLE) && SDL_GetHintBoolean(SDL_HINT_WINDOW_ACTIVATE_WHEN_SHOWN, true)) {
+        Wayland_RaiseWindow(_this, window);
     } else {
         // Clear the ignored activation token, as it won't be used.
         SDL_unsetenv_unsafe("XDG_ACTIVATION_TOKEN");
@@ -2179,7 +2563,7 @@ void Wayland_ShowWindow(SDL_VideoDevice *_this, SDL_Window *window)
     SDL_SendWindowEvent(window, SDL_EVENT_WINDOW_EXPOSED, 0, 0);
 }
 
-static void Wayland_ReleasePopup(SDL_VideoDevice *_this, SDL_Window *popup)
+static void ReleasePopup(SDL_VideoDevice *_this, SDL_Window *popup)
 {
     SDL_WindowData *popupdata;
 
@@ -2200,7 +2584,7 @@ static void Wayland_ReleasePopup(SDL_VideoDevice *_this, SDL_Window *popup)
     if ((popup->flags & SDL_WINDOW_POPUP_MENU) && !(popup->flags & SDL_WINDOW_NOT_FOCUSABLE)) {
         SDL_Window *new_focus;
         const bool set_focus = SDL_ShouldRelinquishPopupFocus(popup, &new_focus);
-        Wayland_SetKeyboardFocus(new_focus, set_focus);
+        SetKeyboardFocus(new_focus, set_focus);
     }
 
     xdg_popup_destroy(popupdata->shell_surface.xdg.popup.xdg_popup);
@@ -2268,7 +2652,7 @@ void Wayland_HideWindow(SDL_VideoDevice *_this, SDL_Window *window)
 #endif
     {
         if (wind->shell_surface_type == WAYLAND_SHELL_SURFACE_TYPE_XDG_POPUP) {
-            Wayland_ReleasePopup(_this, window);
+            ReleasePopup(_this, window);
         } else if (wind->shell_surface.xdg.toplevel.xdg_toplevel) {
             xdg_toplevel_destroy(wind->shell_surface.xdg.toplevel.xdg_toplevel);
             SDL_SetPointerProperty(props, SDL_PROP_WINDOW_WAYLAND_XDG_TOPLEVEL_POINTER, NULL);
@@ -2281,10 +2665,18 @@ void Wayland_HideWindow(SDL_VideoDevice *_this, SDL_Window *window)
     }
 
     // Attach a null buffer to unmap the surface.
+    if (wind->mask.surface) {
+        wl_surface_attach(wind->mask.surface, NULL, 0, 0);
+        wl_surface_commit(wind->mask.surface);
+    }
     wl_surface_attach(wind->surface, NULL, 0, 0);
     wl_surface_commit(wind->surface);
 
+    // Need to destroy the session object after unmapping the window, or the state may not be saved.
+    DestroyToplevelSession(wind);
+
     SDL_zero(wind->shell_surface);
+    SDL_zero(wind->explicit_geometry);
     wind->show_hide_sync_required = true;
     struct wl_callback *cb = wl_display_sync(_this->internal->display);
     wl_callback_add_listener(cb, &show_hide_sync_listener, (void *)((uintptr_t)window->id));
@@ -2328,9 +2720,9 @@ static const struct xdg_activation_token_v1_listener xdg_activation_listener = {
  *
  * -flibit
  */
-static void Wayland_activate_window(SDL_VideoData *data, SDL_WindowData *target_wind, bool set_serial)
+static void ActivateWindow(SDL_VideoData *data, SDL_WindowData *target_wind, bool set_serial)
 {
-    SDL_WaylandSeat *seat = data->last_implicit_grab_seat;
+    Wayland_Seat *seat = data->last_implicit_grab_seat;
     SDL_WindowData *focus = NULL;
 
     if (seat) {
@@ -2373,7 +2765,38 @@ static void Wayland_activate_window(SDL_VideoData *data, SDL_WindowData *target_
 
 void Wayland_RaiseWindow(SDL_VideoDevice *_this, SDL_Window *window)
 {
-    Wayland_activate_window(_this->internal, window->internal, true);
+    SDL_VideoData *viddata = _this->internal;
+    SDL_WindowData *wind = window->internal;
+
+    if (viddata->activation_manager) {
+        /* Check for an activation token: first from the envvar, then from the
+         * notification system, then from the tray.
+         *
+         * The unsafe getenv/unsetenv must be used here, as the token envvar may
+         * have been set via an out-of-band mechanism at some point after startup,
+         * resulting in the cached version being out-of-date.
+         *
+         * Note that we don't check for empty strings, as that is still considered
+         * a valid activation token!
+         */
+        const char *activation_token = SDL_getenv_unsafe("XDG_ACTIVATION_TOKEN");
+        if (!activation_token) {
+            activation_token = SDL_GetNotificationActivationToken();
+        }
+        if (!activation_token) {
+            activation_token = SDL_GetTrayActivationToken();
+        }
+        if (activation_token) {
+            xdg_activation_v1_activate(viddata->activation_manager, activation_token, wind->surface);
+
+            // Clear this variable, per the protocol's request.
+            SDL_unsetenv_unsafe("XDG_ACTIVATION_TOKEN");
+            return;
+        }
+    }
+
+    // No token? Try to activate the window via an event serial.
+    ActivateWindow(_this->internal, window->internal, true);
 }
 
 bool Wayland_FlashWindow(SDL_VideoDevice *_this, SDL_Window *window, SDL_FlashOperation operation)
@@ -2381,7 +2804,7 @@ bool Wayland_FlashWindow(SDL_VideoDevice *_this, SDL_Window *window, SDL_FlashOp
     /* Not setting the serial will specify 'urgency' without switching focus as per
      * https://gitlab.freedesktop.org/wayland/wayland-protocols/-/merge_requests/9#note_854977
      */
-    Wayland_activate_window(_this->internal, window->internal, false);
+    ActivateWindow(_this->internal, window->internal, false);
     return true;
 }
 
@@ -2440,6 +2863,11 @@ SDL_FullscreenResult Wayland_SetWindowFullscreen(SDL_VideoDevice *_this, SDL_Win
                 output = NULL;
             }
         }
+
+        // Commit to set any pending size or limit data.
+        if (fullscreen && wind->pending_state_commit) {
+            wl_surface_commit(wind->surface);
+        }
         SetFullscreen(window, output, !!fullscreen);
     } else if (wind->is_fullscreen) {
         /*
@@ -2474,7 +2902,7 @@ void Wayland_RestoreWindow(SDL_VideoDevice *_this, SDL_Window *window)
 
     // Not currently fullscreen or maximized, and no state pending; nothing to do.
     if (!(window->flags & (SDL_WINDOW_FULLSCREEN | SDL_WINDOW_MAXIMIZED)) &&
-        !wind->fullscreen_deadline_count && !wind->maximized_restored_deadline_count) {
+        !wind->pending_state_deadline_count) {
         return;
     }
 
@@ -2484,10 +2912,7 @@ void Wayland_RestoreWindow(SDL_VideoDevice *_this, SDL_Window *window)
             return; // Can't do anything yet, wait for ShowWindow
         }
         libdecor_frame_unset_maximized(wind->shell_surface.libdecor.frame);
-
-        ++wind->maximized_restored_deadline_count;
-        struct wl_callback *cb = wl_display_sync(_this->internal->display);
-        wl_callback_add_listener(cb, &maximized_restored_deadline_listener, (void *)((uintptr_t)window->id));
+        AddPendingStateSync(wind);
     } else
 #endif
         // Note that xdg-shell does NOT provide a way to unset minimize!
@@ -2496,10 +2921,7 @@ void Wayland_RestoreWindow(SDL_VideoDevice *_this, SDL_Window *window)
                 return; // Can't do anything yet, wait for ShowWindow
             }
             xdg_toplevel_unset_maximized(wind->shell_surface.xdg.toplevel.xdg_toplevel);
-
-            ++wind->maximized_restored_deadline_count;
-            struct wl_callback *cb = wl_display_sync(_this->internal->display);
-            wl_callback_add_listener(cb, &maximized_restored_deadline_listener, (void *)((uintptr_t)window->id));
+            AddPendingStateSync(wind);
         }
 }
 
@@ -2525,33 +2947,34 @@ void Wayland_SetWindowBordered(SDL_VideoDevice *_this, SDL_Window *window, bool 
 
 void Wayland_SetWindowResizable(SDL_VideoDevice *_this, SDL_Window *window, bool resizable)
 {
-#ifdef HAVE_LIBDECOR_H
-    const SDL_WindowData *wind = window->internal;
+    SDL_WindowData *wind = window->internal;
 
-    if (wind->shell_surface_type == WAYLAND_SHELL_SURFACE_TYPE_LIBDECOR) {
-        if (!wind->shell_surface.libdecor.frame) {
-            return; // Can't do anything yet, wait for ShowWindow
-        }
-        if (libdecor_frame_has_capability(wind->shell_surface.libdecor.frame, LIBDECOR_ACTION_RESIZE)) {
-            if (!resizable) {
-                libdecor_frame_unset_capabilities(wind->shell_surface.libdecor.frame, LIBDECOR_ACTION_RESIZE);
-            }
-        } else if (resizable) {
-            libdecor_frame_set_capabilities(wind->shell_surface.libdecor.frame, LIBDECOR_ACTION_RESIZE);
+    if (!resizable) {
+        // In a fixed-size layout, freeze the current dimensions after fast-forwarding.
+        FlushPendingEvents(window);
+        if ((window->flags & SDL_WINDOW_MAXIMIZED) || window->tiled) {
+            window->floating.w = window->windowed.w = window->w;
+            window->floating.h = window->windowed.h = window->h;
         }
     }
-#endif
+
+    // Reset the system limits if libdecor changed them.
+    wind->system_limits.min_width = 1;
+    wind->system_limits.min_height = 1;
 
     /* When changing the resize capability on libdecor windows, the limits must always
      * be reapplied, as when libdecor changes states, it overwrites the values internally.
      */
-    SetMinMaxDimensions(window);
+    ConfigureWindowGeometry(window);
     CommitLibdecorFrame(window);
+
+    if (wind->shell_surface_status == WAYLAND_SHELL_SURFACE_STATUS_SHOWN) {
+        wind->pending_state_commit = true;
+    }
 }
 
 void Wayland_MaximizeWindow(SDL_VideoDevice *_this, SDL_Window *window)
 {
-    SDL_VideoData *viddata = _this->internal;
     SDL_WindowData *wind = window->internal;
 
     if (wind->show_hide_sync_required) {
@@ -2560,7 +2983,7 @@ void Wayland_MaximizeWindow(SDL_VideoDevice *_this, SDL_Window *window)
 
     // Not fullscreen, already maximized, and no state pending; nothing to do.
     if (!(window->flags & SDL_WINDOW_FULLSCREEN) && (window->flags & SDL_WINDOW_MAXIMIZED) &&
-        !wind->fullscreen_deadline_count && !wind->maximized_restored_deadline_count) {
+        !wind->pending_state_deadline_count) {
         return;
     }
 
@@ -2570,13 +2993,12 @@ void Wayland_MaximizeWindow(SDL_VideoDevice *_this, SDL_Window *window)
             return; // Can't do anything yet, wait for ShowWindow
         }
 
-        // Commit to preserve any pending size data.
-        wl_surface_commit(wind->surface);
+        // Commit to set any pending size or limit data.
+        if (wind->pending_state_commit) {
+            wl_surface_commit(wind->surface);
+        }
         libdecor_frame_set_maximized(wind->shell_surface.libdecor.frame);
-
-        ++wind->maximized_restored_deadline_count;
-        struct wl_callback *cb = wl_display_sync(viddata->display);
-        wl_callback_add_listener(cb, &maximized_restored_deadline_listener, (void *)((uintptr_t)window->id));
+        AddPendingStateSync(wind);
     } else
 #endif
         if (wind->shell_surface_type == WAYLAND_SHELL_SURFACE_TYPE_XDG_TOPLEVEL) {
@@ -2584,13 +3006,12 @@ void Wayland_MaximizeWindow(SDL_VideoDevice *_this, SDL_Window *window)
             return; // Can't do anything yet, wait for ShowWindow
         }
 
-        // Commit to preserve any pending size data.
-        wl_surface_commit(wind->surface);
+        // Commit to set any pending size or limit data.
+        if (wind->pending_state_commit) {
+            wl_surface_commit(wind->surface);
+        }
         xdg_toplevel_set_maximized(wind->shell_surface.xdg.toplevel.xdg_toplevel);
-
-        ++wind->maximized_restored_deadline_count;
-        struct wl_callback *cb = wl_display_sync(viddata->display);
-        wl_callback_add_listener(cb, &maximized_restored_deadline_listener, (void *)((uintptr_t)window->id));
+        AddPendingStateSync(wind);
     }
 }
 
@@ -2635,7 +3056,7 @@ bool Wayland_SetWindowMouseRect(SDL_VideoDevice *_this, SDL_Window *window)
     if (!data->pointer_constraints) {
         return SDL_SetError("Failed to grab mouse: compositor lacks support for the required zwp_pointer_constraints_v1 protocol");
     }
-    Wayland_DisplayUpdatePointerGrabs(data, window->internal);
+    Wayland_UpdatePointerGrabs(data, window->internal);
     return true;
 }
 
@@ -2645,7 +3066,7 @@ bool Wayland_SetWindowMouseGrab(SDL_VideoDevice *_this, SDL_Window *window, bool
     if (!data->pointer_constraints) {
         return SDL_SetError("Failed to grab mouse: compositor lacks support for the required zwp_pointer_constraints_v1 protocol");
     }
-    Wayland_DisplayUpdatePointerGrabs(data, window->internal);
+    Wayland_UpdatePointerGrabs(data, window->internal);
     return true;
 }
 
@@ -2655,7 +3076,7 @@ bool Wayland_SetWindowKeyboardGrab(SDL_VideoDevice *_this, SDL_Window *window, b
     if (!data->key_inhibitor_manager) {
         return SDL_SetError("Failed to grab keyboard: compositor lacks support for the required zwp_keyboard_shortcuts_inhibit_manager_v1 protocol");
     }
-    Wayland_DisplayUpdateKeyboardGrabs(data, window->internal);
+    Wayland_UpdateKeyboardGrabs(data, window->internal);
     return true;
 }
 
@@ -2669,9 +3090,32 @@ bool Wayland_ReconfigureWindow(SDL_VideoDevice *_this, SDL_Window *window, SDL_W
         // Window is already mapped; abort.
         return false;
     }
+    
+    // Clear any presentation objects when reconfiguring.
+    if (data->presentation.frame_callback) {
+        wl_callback_destroy(data->presentation.frame_callback);
+        data->presentation.frame_callback = NULL;
+    }
+    if (data->presentation.fifo) {
+        wp_fifo_v1_destroy(data->presentation.fifo);
+        data->presentation.fifo = NULL;
+    }
+    if (data->presentation.commit_timer) {
+        wp_commit_timer_v1_destroy(data->presentation.commit_timer);
+        data->presentation.commit_timer = NULL;
+    }
+    if (data->presentation.surface_wrapper) {
+        WAYLAND_wl_proxy_wrapper_destroy(data->presentation.surface_wrapper);
+        data->presentation.surface_wrapper = NULL;
+    }
+    if (data->presentation.queue) {
+        WAYLAND_wl_event_queue_destroy(data->presentation.queue);
+        data->presentation.queue = NULL;
+    }
 
-    /* The caller guarantees that only one of the GL or Vulkan flags will be set,
-     * and the window will have no previous video flags.
+    /* The caller guarantees that only one of the GL or Vulkan flags will be set.
+     * Note that Vulkan doesn't require any specific configuration, so only EGL
+     * objects are added and removed as required.
      */
     if (flags & SDL_WINDOW_OPENGL) {
         if (!data->egl_window) {
@@ -2679,29 +3123,27 @@ bool Wayland_ReconfigureWindow(SDL_VideoDevice *_this, SDL_Window *window, SDL_W
         }
 
 #ifdef SDL_VIDEO_OPENGL_EGL
-        // Create the GLES window surface
         data->egl_surface = SDL_EGL_CreateSurface(_this, window, (NativeWindowType)data->egl_window);
 
         if (data->egl_surface == EGL_NO_SURFACE) {
-            return false; // SDL_EGL_CreateSurface should have set error
+            return false; // SDL_EGL_CreateSurface should have set the error.
+        }
+#endif
+    } else {
+#ifdef SDL_VIDEO_OPENGL_EGL
+        if (data->egl_surface) {
+            SDL_EGL_DestroySurface(_this, data->egl_surface);
+            data->egl_surface = EGL_NO_SURFACE;
         }
 #endif
 
-        if (!data->gles_swap_frame_event_queue) {
-            data->gles_swap_frame_event_queue = WAYLAND_wl_display_create_queue(data->waylandData->display);
-            data->gles_swap_frame_surface_wrapper = WAYLAND_wl_proxy_create_wrapper(data->surface);
-            WAYLAND_wl_proxy_set_queue((struct wl_proxy *)data->gles_swap_frame_surface_wrapper, data->gles_swap_frame_event_queue);
-            data->gles_swap_frame_callback = wl_surface_frame(data->gles_swap_frame_surface_wrapper);
-            wl_callback_add_listener(data->gles_swap_frame_callback, &gles_swap_frame_listener, data);
+        if (data->egl_window) {
+            WAYLAND_wl_egl_window_destroy(data->egl_window);
+            data->egl_window = NULL;
         }
-
-        return true;
-    } else if (flags & SDL_WINDOW_VULKAN) {
-        // Nothing to configure for Vulkan.
-        return true;
     }
 
-    return false;
+    return true;
 }
 
 bool Wayland_CreateWindow(SDL_VideoDevice *_this, SDL_Window *window, SDL_PropertiesID create_props)
@@ -2720,6 +3162,7 @@ bool Wayland_CreateWindow(SDL_VideoDevice *_this, SDL_Window *window, SDL_Proper
     }
 
     window->internal = data;
+    data->enable_insets = SDL_GetBooleanProperty(create_props, SDL_PROP_WINDOW_CREATE_WAYLAND_ENABLE_INSETS_BOOLEAN, false);
 
     if (window->x == SDL_WINDOWPOS_UNDEFINED) {
         window->x = 0;
@@ -2766,8 +3209,7 @@ bool Wayland_CreateWindow(SDL_VideoDevice *_this, SDL_Window *window, SDL_Proper
     if (!external_surface) {
         data->surface = wl_compositor_create_surface(c->compositor);
         wl_surface_add_listener(data->surface, &surface_listener, data);
-        wl_surface_set_user_data(data->surface, data);
-        SDL_WAYLAND_register_surface(data->surface);
+        Wayland_RegisterSurface(data->surface);
     } else {
         window->flags |= SDL_WINDOW_EXTERNAL;
         data->surface = external_surface;
@@ -2815,19 +3257,6 @@ bool Wayland_CreateWindow(SDL_VideoDevice *_this, SDL_Window *window, SDL_Proper
 
     // Must be called before EGL configuration to set the drawable backbuffer size.
     ConfigureWindowGeometry(window);
-
-    /* Fire a callback when the compositor wants a new frame rendered.
-     * Right now this only matters for OpenGL; we use this callback to add a
-     * wait timeout that avoids getting deadlocked by the compositor when the
-     * window isn't visible.
-     */
-    if (window->flags & SDL_WINDOW_OPENGL) {
-        data->gles_swap_frame_event_queue = WAYLAND_wl_display_create_queue(data->waylandData->display);
-        data->gles_swap_frame_surface_wrapper = WAYLAND_wl_proxy_create_wrapper(data->surface);
-        WAYLAND_wl_proxy_set_queue((struct wl_proxy *)data->gles_swap_frame_surface_wrapper, data->gles_swap_frame_event_queue);
-        data->gles_swap_frame_callback = wl_surface_frame(data->gles_swap_frame_surface_wrapper);
-        wl_callback_add_listener(data->gles_swap_frame_callback, &gles_swap_frame_listener, data);
-    }
 
     if (window->flags & SDL_WINDOW_TRANSPARENT) {
         if (_this->gl_config.alpha_size == 0) {
@@ -2886,6 +3315,12 @@ bool Wayland_CreateWindow(SDL_VideoDevice *_this, SDL_Window *window, SDL_Proper
     SDL_SetPointerProperty(props, SDL_PROP_WINDOW_WAYLAND_SURFACE_POINTER, data->surface);
     SDL_SetPointerProperty(props, SDL_PROP_WINDOW_WAYLAND_VIEWPORT_POINTER, data->viewport);
     SDL_SetPointerProperty(props, SDL_PROP_WINDOW_WAYLAND_EGL_WINDOW_POINTER, data->egl_window);
+    if (data->shell_surface_type == WAYLAND_SHELL_SURFACE_TYPE_XDG_TOPLEVEL || data->shell_surface_type == WAYLAND_SHELL_SURFACE_TYPE_LIBDECOR) {
+        const char *window_id = SDL_GetStringProperty(create_props, SDL_PROP_WINDOW_CREATE_WAYLAND_WINDOW_ID_STRING, NULL);
+        if (window_id && *window_id != '\0') {
+            SDL_SetStringProperty(props, SDL_PROP_WINDOW_WAYLAND_WINDOW_ID_STRING, window_id);
+        }
+    }
 
     data->hit_test_result = SDL_HITTEST_NORMAL;
 
@@ -2895,13 +3330,19 @@ bool Wayland_CreateWindow(SDL_VideoDevice *_this, SDL_Window *window, SDL_Proper
 void Wayland_SetWindowMinimumSize(SDL_VideoDevice *_this, SDL_Window *window)
 {
     // Will be committed when Wayland_SetWindowSize() is called by the video core.
-    SetMinMaxDimensions(window);
+    window->internal->limits_changed = true;
 }
 
 void Wayland_SetWindowMaximumSize(SDL_VideoDevice *_this, SDL_Window *window)
 {
     // Will be committed when Wayland_SetWindowSize() is called by the video core.
-    SetMinMaxDimensions(window);
+    window->internal->limits_changed = true;
+}
+
+void Wayland_SetWindowAspectRatio(SDL_VideoDevice *_this, SDL_Window *window)
+{
+    // Will be committed when Wayland_SetWindowSize() is called by the video core.
+    window->internal->limits_changed = true;
 }
 
 bool Wayland_SetWindowPosition(SDL_VideoDevice *_this, SDL_Window *window)
@@ -2951,35 +3392,73 @@ void Wayland_SetWindowSize(SDL_VideoDevice *_this, SDL_Window *window)
      */
     FlushPendingEvents(window);
 
-    // Maximized and fullscreen windows don't get resized.
-    if (!(window->flags & (SDL_WINDOW_FULLSCREEN | SDL_WINDOW_MAXIMIZED)) ||
-        wind->shell_surface_type == WAYLAND_SHELL_SURFACE_TYPE_CUSTOM) {
-        if (!wind->scale_to_display) {
-            wind->requested.logical_width = window->pending.w;
-            wind->requested.logical_height = window->pending.h;
-        } else {
-            wind->requested.logical_width = PixelToPoint(window, window->pending.w);
-            wind->requested.logical_height = PixelToPoint(window, window->pending.h);
-            wind->requested.pixel_width = window->pending.w;
-            wind->requested.pixel_height = window->pending.h;
-        }
+    /* The sizes of maximized and fullscreen windows are dictated by the compositor.
+     *
+     * Some compositors will mark tiled windows as maximized. In these cases, the content
+     * size is recalculated, but window size itself is left alone, as the spec states that
+     * the configure size of a maximized window must be obeyed.
+     */
+    const bool resizable_state = !(window->flags & (SDL_WINDOW_MAXIMIZED | SDL_WINDOW_FULLSCREEN));
 
-        ConfigureWindowGeometry(window);
+    if (resizable_state || wind->shell_surface_type == WAYLAND_SHELL_SURFACE_TYPE_CUSTOM) {
+        /* Only try to resize tiled windows if this isn't in response to a limits change.
+         *
+         * The spec doesn't explicitly prohibit programmatically resizing tiled windows,
+         * but it won't be done unless directly requested since compositors typically
+         * either don't allow it, or the window and tiled arrangement ends up in some
+         * semi-broken state.
+         */
+        if (!window->tiled || (window->tiled && !wind->limits_changed)) {
+            if (!wind->scale_to_display) {
+                wind->requested.logical_width = window->pending.w;
+                wind->requested.logical_height = window->pending.h;
+            } else {
+                wind->requested.logical_width = PixelToPoint(window, window->pending.w);
+                wind->requested.logical_height = PixelToPoint(window, window->pending.h);
+                wind->requested.pixel_width = window->pending.w;
+                wind->requested.pixel_height = window->pending.h;
+            }
+        } else {
+            window->last_size_pending = false;
+        }
     } else {
         // Can't resize the window.
         window->last_size_pending = false;
     }
 
-    // Always commit, as this may be in response to a min/max limit change.
+    /* If a non-resizable window somehow wound up in the tiled state, and this isn't
+     * just a limits change, store the new size in the floating parameters so the
+     * size will be preserved for future configure events.
+     */
+    if (window->tiled && !wind->limits_changed && !(window->flags & SDL_WINDOW_RESIZABLE)) {
+        window->floating.w = window->pending.w;
+        window->floating.h = window->pending.h;
+    }
+
+    wind->limits_changed = false;
+    if (wind->shell_surface_status == WAYLAND_SHELL_SURFACE_STATUS_SHOWN) {
+        wind->pending_state_commit = true;
+    }
+
+    // Always recalculate the geometry, as this may be in response to a min/max limit change.
+    ConfigureWindowGeometry(window);
     CommitLibdecorFrame(window);
 }
 
 void Wayland_GetWindowSizeInPixels(SDL_VideoDevice *_this, SDL_Window *window, int *w, int *h)
 {
-    SDL_WindowData *data = window->internal;
+    SDL_WindowData *wind = window->internal;
 
-    *w = data->current.pixel_width;
-    *h = data->current.pixel_height;
+    /* Return the current internal values only when called while updating the logical window size,
+     * as the internal values may be ahead of the reported values during an interactive resize.
+     */
+    if (wind->updating_size) {
+        *w = wind->current.pixel_width;
+        *h = wind->current.pixel_height;
+    } else {
+        *w = window->last_pixel_w;
+        *h = window->last_pixel_h;
+    }
 }
 
 float Wayland_GetWindowContentScale(SDL_VideoDevice *_this, SDL_Window *window)
@@ -3009,13 +3488,66 @@ bool Wayland_SetWindowOpacity(SDL_VideoDevice *_this, SDL_Window *window, float 
     SDL_WindowData *wind = window->internal;
 
     if (wind->wp_alpha_modifier_surface_v1) {
-        SetSurfaceOpaqueRegion(wind, !(window->flags & SDL_WINDOW_TRANSPARENT) && opacity == 1.0f);
+        const bool is_opaque = !(window->flags & SDL_WINDOW_TRANSPARENT) && opacity == 1.0f;
+
+        if (wind->mask.mapped && wind->mask.opaque != is_opaque) {
+            struct wl_buffer *old_buffer = wind->mask.buffer;
+            wind->mask.opaque = is_opaque;
+            wind->mask.buffer = Wayland_CreateSinglePixelBuffer(0, 0, 0, is_opaque ? SDL_MAX_UINT32 : 0);
+
+            wl_surface_attach(wind->mask.surface, wind->mask.buffer, 0, 0);
+            if (wl_surface_get_version(wind->mask.surface) >= WL_SURFACE_DAMAGE_BUFFER_SINCE_VERSION) {
+                wl_surface_damage_buffer(wind->mask.surface, 0, 0, SDL_MAX_SINT32, SDL_MAX_SINT32);
+            } else {
+                wl_surface_damage(wind->mask.surface, 0, 0, SDL_MAX_SINT32, SDL_MAX_SINT32);
+            }
+
+            if (is_opaque) {
+                SetSurfaceOpaqueRegion(wind->mask.surface, wind->current.logical_width, wind->current.logical_height);
+            } else {
+                SetSurfaceOpaqueRegion(wind->mask.surface, 0, 0);
+            }
+
+            wl_surface_commit(wind->mask.surface);
+
+            if (old_buffer) {
+                wl_buffer_destroy(old_buffer);
+            }
+        }
+
+        if (is_opaque) {
+            SetSurfaceOpaqueRegion(wind->surface, wind->current.viewport_width, wind->current.viewport_height);
+        } else {
+            SetSurfaceOpaqueRegion(wind->surface, 0, 0);
+        }
+
         wp_alpha_modifier_surface_v1_set_multiplier(wind->wp_alpha_modifier_surface_v1, (Uint32)((double)SDL_MAX_UINT32 * (double)opacity));
 
         return true;
     }
 
     return SDL_SetError("wayland: set window opacity failed; compositor lacks support for the required wp_alpha_modifier_v1 protocol");
+}
+
+bool Wayland_SetWindowMousePassthrough(SDL_VideoDevice *_this, SDL_Window *window, bool passthrough)
+{
+    SDL_VideoData *viddata = _this->internal;
+    SDL_WindowData *data = window->internal;
+
+    // Tooltips and mouse passthrough windows never receive mouse input
+    if (window->flags & (SDL_WINDOW_TOOLTIP | SDL_WINDOW_MOUSE_PASSTHROUGH)) {
+        struct wl_region *region = wl_compositor_create_region(viddata->compositor);
+        if (!region) {
+            return SDL_OutOfMemory();
+        }
+        wl_surface_set_input_region(data->surface, region);
+        wl_region_destroy(region);
+    } else {
+        wl_surface_set_input_region(data->surface, NULL);
+    }
+
+    // The input region is double-buffered and is applied with the next surface commit
+    return true;
 }
 
 void Wayland_SetWindowTitle(SDL_VideoDevice *_this, SDL_Window *window)
@@ -3044,17 +3576,16 @@ static int icon_sort_callback(const void *a, const void *b)
 bool Wayland_SetWindowIcon(SDL_VideoDevice *_this, SDL_Window *window, SDL_Surface *icon)
 {
     SDL_WindowData *wind = window->internal;
+    SDL_Surface **images = NULL;
     Wayland_SHMPool *shm_pool = NULL;
-    struct xdg_toplevel *toplevel = NULL;
 
     if (!_this->internal->xdg_toplevel_icon_manager_v1) {
         return SDL_SetError("wayland: cannot set icon; required xdg_toplevel_icon_v1 protocol not supported");
     }
 
-    int image_count = 0;
-    SDL_Surface **images = SDL_GetSurfaceImages(icon, &image_count);
-    if (!images || !image_count) {
-        return false;
+    // Only toplevel window types can have icons set.
+    if (wind->shell_surface_type != WAYLAND_SHELL_SURFACE_TYPE_XDG_TOPLEVEL && wind->shell_surface_type != WAYLAND_SHELL_SURFACE_TYPE_LIBDECOR) {
+        return SDL_SetError("wayland: icons can only be set on toplevel windows");
     }
 
     // Release the old icon resources.
@@ -3068,96 +3599,79 @@ bool Wayland_SetWindowIcon(SDL_VideoDevice *_this, SDL_Window *window, SDL_Surfa
     }
     wind->icon_buffer_count = 0;
 
-    wind->xdg_toplevel_icon_v1 = xdg_toplevel_icon_manager_v1_create_icon(_this->internal->xdg_toplevel_icon_manager_v1);
-    wind->icon_buffers = SDL_realloc(wind->icon_buffers, image_count * sizeof(struct wl_buffer *));
-    if (!wind->icon_buffers) {
-        goto failure_cleanup;
-    }
-
-    // Calculate the size of the buffer pool.
-    size_t pool_size = 0;
-    for (int i = 0; i < image_count; ++i) {
-        // Images must be square. Non-square images will be centered.
-        const int size = SDL_max(images[i]->w, images[i]->h);
-        pool_size += size * size * 4;
-    }
-
-    // Sort the images in ascending order by size.
-    SDL_qsort(images, image_count, sizeof(SDL_Surface *), icon_sort_callback);
-
-    shm_pool = Wayland_AllocSHMPool(pool_size);
-    if (!shm_pool) {
-        SDL_SetError("wayland: failed to allocate an SHM pool for the icon");
-        goto failure_cleanup;
-    }
-
-    const double base_size = (double)SDL_max(icon->w, icon->h);
-    for (int i = 0; i < image_count; ++i) {
-        SDL_Surface *surface = images[i];
-
-        // Choose the largest image for each integer scale, ignoring any below the base size.
-        const int level_size = SDL_max(surface->w, surface->h);
-        const int scale = (int)SDL_floor((double)level_size / base_size);
-        if (!scale) {
-            continue;
-        }
-
-        if (surface->format != SDL_PIXELFORMAT_ARGB8888) {
-            surface = SDL_ConvertSurface(surface, SDL_PIXELFORMAT_ARGB8888);
-            if (!surface) {
-                SDL_SetError("wayland: failed to convert the icon image to ARGB8888 format");
-                goto failure_cleanup;
-            }
-        }
-
-        void *buffer_mem;
-        struct wl_buffer *buffer = Wayland_AllocBufferFromPool(shm_pool, level_size, level_size, &buffer_mem);
-        if (!buffer) {
-            // Clean up the temporary conversion surface.
-            if (surface != images[i]) {
-                SDL_DestroySurface(surface);
-            }
-            SDL_SetError("wayland: failed to allocate a wl_buffer for the icon");
+    if (icon) {
+        int image_count = 0;
+        images = SDL_GetSurfaceImages(icon, &image_count);
+        if (!images || !image_count) {
             goto failure_cleanup;
         }
 
-        wind->icon_buffers[wind->icon_buffer_count++] = buffer;
-
-        // Center non-square images.
-        if (surface->w < level_size) {
-            SDL_memset(buffer_mem, 0, level_size * level_size * 4);
-            buffer_mem = (Uint8 *)buffer_mem + (((level_size - surface->w) / 2) * 4);
-        } else if (surface->h < level_size) {
-            SDL_memset(buffer_mem, 0, level_size * level_size * 4);
-            buffer_mem = (Uint8 *)buffer_mem + (((level_size - surface->h) / 2) * (level_size * 4));
+        wind->xdg_toplevel_icon_v1 = xdg_toplevel_icon_manager_v1_create_icon(_this->internal->xdg_toplevel_icon_manager_v1);
+        wind->icon_buffers = SDL_realloc(wind->icon_buffers, image_count * sizeof(struct wl_buffer *));
+        if (!wind->icon_buffers) {
+            goto failure_cleanup;
         }
 
-        SDL_PremultiplyAlpha(surface->w, surface->h, surface->format, surface->pixels, surface->pitch,
-                             SDL_PIXELFORMAT_ARGB8888, buffer_mem, level_size * 4, true);
-
-        xdg_toplevel_icon_v1_add_buffer(wind->xdg_toplevel_icon_v1, buffer, scale);
-
-        // Clean up the temporary scaled or conversion surface.
-        if (surface != images[i]) {
-            SDL_DestroySurface(surface);
+        // Calculate the size of the buffer pool.
+        size_t pool_size = 0;
+        for (int i = 0; i < image_count; ++i) {
+            // Images must be square. Non-square images will be centered.
+            const int size = SDL_max(images[i]->w, images[i]->h);
+            pool_size += size * size * 4;
         }
+
+        // Sort the images in ascending order by size.
+        SDL_qsort(images, image_count, sizeof(SDL_Surface *), icon_sort_callback);
+
+        shm_pool = Wayland_AllocSHMPool(pool_size);
+        if (!shm_pool) {
+            SDL_SetError("wayland: failed to allocate an SHM pool for the icon");
+            goto failure_cleanup;
+        }
+
+        const double base_size = (double)SDL_max(icon->w, icon->h);
+        for (int i = 0; i < image_count; ++i) {
+            SDL_Surface *surface = images[i];
+
+            // Choose the largest image for each integer scale, ignoring any below the base size.
+            const int level_size = SDL_max(surface->w, surface->h);
+            const int scale = (int)SDL_floor((double)level_size / base_size);
+            if (!scale) {
+                continue;
+            }
+
+            void *buffer_mem;
+            struct wl_buffer *buffer = Wayland_AllocBufferFromPool(shm_pool, level_size, level_size, &buffer_mem);
+            if (!buffer) {
+                SDL_SetError("wayland: failed to allocate a wl_buffer for the icon");
+                goto failure_cleanup;
+            }
+
+            wind->icon_buffers[wind->icon_buffer_count++] = buffer;
+
+            // Center non-square images.
+            if (surface->w < level_size) {
+                SDL_memset(buffer_mem, 0, level_size * level_size * 4);
+                buffer_mem = (Uint8 *)buffer_mem + (((level_size - surface->w) / 2) * 4);
+            } else if (surface->h < level_size) {
+                SDL_memset(buffer_mem, 0, level_size * level_size * 4);
+                buffer_mem = (Uint8 *)buffer_mem + (((level_size - surface->h) / 2) * (level_size * 4));
+            }
+
+            SDL_PremultiplyAlpha(surface->w, surface->h, surface->format, surface->pixels, surface->pitch,
+                                 SDL_PIXELFORMAT_ARGB8888, buffer_mem, level_size * 4, true);
+
+            xdg_toplevel_icon_v1_add_buffer(wind->xdg_toplevel_icon_v1, buffer, scale);
+        }
+
+        Wayland_ReleaseSHMPool(shm_pool);
+        SDL_free(images);
     }
 
-#ifdef HAVE_LIBDECOR_H
-    if (wind->shell_surface_type == WAYLAND_SHELL_SURFACE_TYPE_LIBDECOR && wind->shell_surface.libdecor.frame) {
-        toplevel = libdecor_frame_get_xdg_toplevel(wind->shell_surface.libdecor.frame);
-    } else
-#endif
-        if (wind->shell_surface_type == WAYLAND_SHELL_SURFACE_TYPE_XDG_TOPLEVEL && wind->shell_surface.xdg.toplevel.xdg_toplevel) {
-        toplevel = wind->shell_surface.xdg.toplevel.xdg_toplevel;
-    }
-
+    struct xdg_toplevel *toplevel = GetToplevelForWindow(wind);
     if (toplevel) {
         xdg_toplevel_icon_manager_v1_set_icon(_this->internal->xdg_toplevel_icon_manager_v1, toplevel, wind->xdg_toplevel_icon_v1);
     }
-
-    Wayland_ReleaseSHMPool(shm_pool);
-    SDL_free(images);
 
     return true;
 
@@ -3208,7 +3722,7 @@ bool Wayland_SyncWindow(SDL_VideoDevice *_this, SDL_Window *window)
 
     do {
         WAYLAND_wl_display_roundtrip(_this->internal->display);
-    } while (wind->fullscreen_deadline_count || wind->maximized_restored_deadline_count);
+    } while (wind->pending_state_deadline_count);
 
     return true;
 }
@@ -3225,10 +3739,10 @@ bool Wayland_SetWindowFocusable(SDL_VideoDevice *_this, SDL_Window *window, bool
             if (!focusable && (window->flags & SDL_WINDOW_INPUT_FOCUS)) {
                 SDL_Window *new_focus;
                 const bool set_focus = SDL_ShouldRelinquishPopupFocus(window, &new_focus);
-                Wayland_SetKeyboardFocus(new_focus, set_focus);
+                SetKeyboardFocus(new_focus, set_focus);
             } else if (focusable) {
                 if (SDL_ShouldFocusPopup(window)) {
-                    Wayland_SetKeyboardFocus(window, true);
+                    SetKeyboardFocus(window, true);
                 }
             }
         }
@@ -3242,7 +3756,7 @@ bool Wayland_SetWindowFocusable(SDL_VideoDevice *_this, SDL_Window *window, bool
 void Wayland_ShowWindowSystemMenu(SDL_Window *window, int x, int y)
 {
     SDL_WindowData *wind = window->internal;
-    SDL_WaylandSeat *seat = wind->waylandData->last_implicit_grab_seat;
+    Wayland_Seat *seat = wind->waylandData->last_implicit_grab_seat;
 
     if (!seat) {
         return;
@@ -3325,8 +3839,20 @@ void Wayland_DestroyWindow(SDL_VideoDevice *_this, SDL_Window *window)
          * window was destroyed upon being hidden, but there is no guarantee of this, so ensure that all references
          * to the window held by seats are released before destroying the underlying surface and struct.
          */
-        Wayland_DisplayRemoveWindowReferencesFromSeats(data, wind);
+        Wayland_RemoveWindowReferencesFromSeats(data, wind);
 
+        if (wind->mask.viewport) {
+            wp_viewport_destroy(wind->mask.viewport);
+        }
+        if (wind->mask.buffer) {
+            wl_buffer_destroy(wind->mask.buffer);
+        }
+        if (wind->mask.subsurface) {
+            wl_subsurface_destroy(wind->mask.subsurface);
+        }
+        if (wind->mask.surface) {
+            wl_surface_destroy(wind->mask.surface);
+        }
 #ifdef SDL_VIDEO_OPENGL_EGL
         if (wind->egl_surface) {
             SDL_EGL_DestroySurface(_this, wind->egl_surface);
@@ -3368,10 +3894,20 @@ void Wayland_DestroyWindow(SDL_VideoDevice *_this, SDL_Window *window)
         SDL_free(wind->outputs);
         SDL_free(wind->app_id);
 
-        if (wind->gles_swap_frame_callback) {
-            wl_callback_destroy(wind->gles_swap_frame_callback);
-            WAYLAND_wl_proxy_wrapper_destroy(wind->gles_swap_frame_surface_wrapper);
-            WAYLAND_wl_event_queue_destroy(wind->gles_swap_frame_event_queue);
+        if (wind->presentation.frame_callback) {
+            wl_callback_destroy(wind->presentation.frame_callback);
+        }
+        if (wind->presentation.fifo) {
+            wp_fifo_v1_destroy(wind->presentation.fifo);
+        }
+        if (wind->presentation.commit_timer) {
+            wp_commit_timer_v1_destroy(wind->presentation.commit_timer);
+        }
+        if (wind->presentation.surface_wrapper) {
+            WAYLAND_wl_proxy_wrapper_destroy(wind->presentation.surface_wrapper);
+        }
+        if (wind->presentation.queue) {
+            WAYLAND_wl_event_queue_destroy(wind->presentation.queue);
         }
 
         if (!(window->flags & SDL_WINDOW_EXTERNAL)) {

@@ -6,7 +6,7 @@ function(sdl_source_group prefix_directory)
   file(TO_CMAKE_PATH ${prefix_directory} normalized_prefix_path)
   foreach(file in ${ARGN})
     file(TO_CMAKE_PATH ${file} normalized_path)
-    string(FIND "${normalized_path}" ${normalized_prefix_path} position)
+    string(FIND "${normalized_path}/" "${normalized_prefix_path}/" position)
     if("${position}" EQUAL 0)
       list(APPEND prefixed_list ${file})
     endif()
@@ -64,12 +64,14 @@ endfunction()
 # - CMAKE_MODULE: CMake module name of the dependency, used as argument of find_package
 # - LIBS: list of libraries to link to (cmake and pkg-config)
 # - LINK_OPTIONS: list of link options (also used in pc file, unless PKG_CONFIG_LINK_OPTION is used)
+# - LANGUAGES: list of languages that a user must provide (e.g. CXX to enable C++)
 function(sdl_generic_link_dependency ID)
-  cmake_parse_arguments(ARGS "" "COLLECTOR" "SHARED_TARGETS;STATIC_TARGETS;INCLUDES;PKG_CONFIG_LINK_OPTIONS;PKG_CONFIG_LIBS;PKG_CONFIG_PREFIX;PKG_CONFIG_SPECS;CMAKE_MODULE;LIBS;LINK_OPTIONS" ${ARGN})
+  cmake_parse_arguments(ARGS "" "COLLECTOR" "SHARED_TARGETS;STATIC_TARGETS;INCLUDES;PKG_CONFIG_LINK_OPTIONS;PKG_CONFIG_LIBS;PKG_CONFIG_PREFIX;PKG_CONFIG_SPECS;CMAKE_MODULE;PUBLIC_LIBS;LIBS;LINK_OPTIONS;LANGUAGES" ${ARGN})
   foreach(target IN LISTS ARGS_SHARED_TARGETS)
     if(TARGET ${target})
       target_include_directories(${target} SYSTEM PRIVATE ${ARGS_INCLUDES})
       target_link_libraries(${target} PRIVATE ${ARGS_LIBS})
+      target_link_libraries(${target} PUBLIC ${ARGS_PUBLIC_LIBS})
       target_link_options(${target} PRIVATE ${ARGS_LINK_OPTIONS})
     endif()
   endforeach()
@@ -77,6 +79,7 @@ function(sdl_generic_link_dependency ID)
     if(TARGET ${target})
       target_include_directories(${target} SYSTEM PRIVATE ${ARGS_INCLUDES})
       target_link_libraries(${target} PRIVATE ${ARGS_LIBS})
+      target_link_libraries(${target} PUBLIC ${ARGS_PUBLIC_LIBS})
       target_link_options(${target} INTERFACE ${ARGS_LINK_OPTIONS})
     endif()
   endforeach()
@@ -92,6 +95,7 @@ function(sdl_generic_link_dependency ID)
   set_property(TARGET ${ARGS_COLLECTOR} APPEND PROPERTY INTERFACE_SDL_DEP_${ID}_LINK_OPTIONS ${ARGS_LINK_OPTIONS})
   set_property(TARGET ${ARGS_COLLECTOR} APPEND PROPERTY INTERFACE_SDL_DEP_${ID}_CMAKE_MODULE ${ARGS_CMAKE_MODULE})
   set_property(TARGET ${ARGS_COLLECTOR} APPEND PROPERTY INTERFACE_SDL_DEP_${ID}_INCLUDES ${ARGS_INCLUDES})
+  set_property(TARGET ${ARGS_COLLECTOR} APPEND PROPERTY INTERFACE_SDL_DEP_${ID}_LANGUAGES ${ARGS_LANGUAGES})
 endfunction()
 
 function(sdl_link_dependency )
@@ -100,6 +104,15 @@ endfunction()
 
 function(sdl_test_link_dependency )
   sdl_generic_link_dependency(${ARGN} COLLECTOR SDL3_test-collector STATIC_TARGETS SDL3_test)
+endfunction()
+
+function(sdl_compile_features)
+  if(TARGET SDL3-shared)
+    target_compile_features(SDL3-shared PRIVATE ${ARGN})
+  endif()
+  if(TARGET SDL3-static)
+    target_compile_features(SDL3-static PRIVATE ${ARGN})
+  endif()
 endfunction()
 
 macro(_get_ARGS_visibility)
@@ -124,7 +137,7 @@ macro(_get_ARGS_visibility)
   unset(_conflict)
 endmacro()
 
-# Use sdl_link_dependency to add compile definitions to the SDL3 libraries.
+# Use sdl_compile_definitions to add compile definitions to the SDL3 libraries.
 function(sdl_compile_definitions)
   cmake_parse_arguments(ARGS "PRIVATE;PUBLIC;INTERFACE;NO_EXPORT" "" "" ${ARGN})
   _get_ARGS_visibility()
@@ -139,7 +152,7 @@ function(sdl_compile_definitions)
   endif()
 endfunction()
 
-# Use sdl_link_dependency to add compile options to the SDL3 libraries.
+# Use sdl_compile_options to add compile options to the SDL3 libraries.
 function(sdl_compile_options)
   cmake_parse_arguments(ARGS "PRIVATE;PUBLIC;INTERFACE;NO_EXPORT" "" "" ${ARGN})
   _get_ARGS_visibility()
@@ -158,7 +171,7 @@ function(sdl_compile_options)
   endif()
 endfunction()
 
-# Use sdl_link_dependency to add include directories to the SDL3 libraries.
+# Use sdl_include_directories to add include directories to the SDL3 libraries.
 function(sdl_include_directories)
   cmake_parse_arguments(ARGS "SYSTEM;BEFORE;AFTER;PRIVATE;PUBLIC;INTERFACE;NO_EXPORT" "" "" ${ARGN})
   set(system "")
@@ -187,7 +200,7 @@ function(sdl_include_directories)
   endif()
 endfunction()
 
-# Use sdl_link_dependency to add link directories to the SDL3 libraries.
+# Use sdl_link_directories to add link directories to the SDL3 libraries.
 function(sdl_link_directories)
   if(TARGET SDL3-shared)
     target_link_directories(SDL3-shared PRIVATE ${ARGN})
@@ -245,13 +258,22 @@ function(sdl_cmake_config_find_pkg_config_commands OUTPUT)
     get_property(PKG_CONFIG_PREFIX  TARGET ${ARGS_COLLECTOR} PROPERTY INTERFACE_SDL_DEP_${ID}_PKG_CONFIG_PREFIX)
     get_property(PKG_CONFIG_SPECS   TARGET ${ARGS_COLLECTOR} PROPERTY INTERFACE_SDL_DEP_${ID}_PKG_CONFIG_SPECS)
     get_property(CMAKE_MODULE       TARGET ${ARGS_COLLECTOR} PROPERTY INTERFACE_SDL_DEP_${ID}_CMAKE_MODULE)
+    get_property(LANGUAGES          TARGET ${ARGS_COLLECTOR} PROPERTY INTERFACE_SDL_DEP_${ID}_LANGUAGES)
     if(CMAKE_MODULE AND NOT CMAKE_MODULE IN_LIST cmake_modules_seen)
       list(APPEND static_module_deps_checks
         "find_package(${CMAKE_MODULE})"
-        "if(NOT ${CMAKE_MODULE}_FOUND)"
+        "if(${CMAKE_MODULE}_FOUND)"
+      )
+      foreach(language IN LISTS LANGUAGES)
+        list(APPEND static_module_deps_checks
+          "  enable_language(${language})"
+        )
+      endforeach()
+      list(APPEND static_module_deps_checks
+        "else()"
         "  set(${ARGS_CONFIG_COMPONENT_FOUND_NAME} OFF)"
         "endif()"
-        )
+      )
       list(APPEND cmake_modules_seen ${CMAKE_MODULE})
     endif()
     if(PKG_CONFIG_PREFIX AND PKG_CONFIG_SPECS)

@@ -1,24 +1,23 @@
 /*
- Simple DirectMedia Layer
- Copyright (C) 1997-2026 Sam Lantinga <slouken@libsdl.org>
+  Simple DirectMedia Layer
+  Copyright (C) 1997-2026 Sam Lantinga <slouken@libsdl.org>
 
- This software is provided 'as-is', without any express or implied
- warranty.  In no event will the authors be held liable for any damages
- arising from the use of this software.
+  This software is provided 'as-is', without any express or implied
+  warranty.  In no event will the authors be held liable for any damages
+  arising from the use of this software.
 
- Permission is granted to anyone to use this software for any purpose,
- including commercial applications, and to alter it and redistribute it
- freely, subject to the following restrictions:
+  Permission is granted to anyone to use this software for any purpose,
+  including commercial applications, and to alter it and redistribute it
+  freely, subject to the following restrictions:
 
- 1. The origin of this software must not be misrepresented; you must not
- claim that you wrote the original software. If you use this software
- in a product, an acknowledgment in the product documentation would be
- appreciated but is not required.
- 2. Altered source versions must be plainly marked as such, and must not be
- misrepresented as being the original software.
- 3. This notice may not be removed or altered from any source distribution.
- */
-
+  1. The origin of this software must not be misrepresented; you must not
+     claim that you wrote the original software. If you use this software
+     in a product, an acknowledgment in the product documentation would be
+     appreciated but is not required.
+  2. Altered source versions must be plainly marked as such, and must not be
+     misrepresented as being the original software.
+  3. This notice may not be removed or altered from any source distribution.
+*/
 /*
  * @author Mark Callow, www.edgewise-consulting.com.
  *
@@ -65,9 +64,26 @@
 
 - (void)updateDrawableSize
 {
+#ifndef SDL_PLATFORM_VISIONOS
+    SDL_Window *window = [self getSDLWindow];
+    UIScreen *screen = self.window.screen;
+    if (window && (window->flags & SDL_WINDOW_HIGH_PIXEL_DENSITY) &&
+        screen && self.layer.contentsScale != screen.nativeScale) {
+        // The window may have moved to a screen with a different scale, e.g. on an iPhone Duo
+        self.layer.contentsScale = screen.nativeScale;
+    }
+#endif
+
+    // Round to whole pixels, matching UIKit_GetWindowSizeInPixels(). Points don't always map
+    // evenly to pixels, e.g. 951 points at 2.80717 is a 2670 pixel panel.
     CGSize size = self.bounds.size;
-    size.width *= self.layer.contentsScale;
-    size.height *= self.layer.contentsScale;
+    size.width = SDL_round(size.width * self.layer.contentsScale);
+    size.height = SDL_round(size.height * self.layer.contentsScale);
+
+    // Skip invalid sizes (can happen on visionOS before scene geometry is applied)
+    if (size.width <= 0 || size.height <= 0) {
+        return;
+    }
 
     CAMetalLayer *metallayer = ((CAMetalLayer *)self.layer);
     if (metallayer.drawableSize.width != size.width ||

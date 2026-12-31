@@ -49,16 +49,18 @@
 
 // EGL implementation of SDL OpenGL support
 
-void KMSDRM_GLES_DefaultProfileConfig(SDL_VideoDevice *_this, int *mask, int *major, int *minor)
+void KMSDRM_GLES_SetDefaultProfileConfig(SDL_VideoDevice *_this)
 {
     /* if SDL was _also_ built with the Raspberry Pi driver (so we're
        definitely a Pi device) or with the ROCKCHIP video driver
        (it's a ROCKCHIP device),  default to GLES2. */
 #if defined(SDL_VIDEO_DRIVER_RPI) || defined(SDL_VIDEO_DRIVER_ROCKCHIP)
-    *mask = SDL_GL_CONTEXT_PROFILE_ES;
-    *major = 2;
-    *minor = 0;
+    _this->gl_config.profile_mask = SDL_GL_CONTEXT_PROFILE_ES;
+    _this->gl_config.major_version = 2;
+    _this->gl_config.minor_version = 0;
 #endif
+
+    _this->gl_config.egl_platform = EGL_PLATFORM_GBM_KHR;
 }
 
 bool KMSDRM_GLES_LoadLibrary(SDL_VideoDevice *_this, const char *path)
@@ -70,7 +72,7 @@ bool KMSDRM_GLES_LoadLibrary(SDL_VideoDevice *_this, const char *path)
        call order in SDL_CreateWindow(). */
 #if 0
     NativeDisplayType display = (NativeDisplayType)_this->internal->gbm_dev;
-    return SDL_EGL_LoadLibrary(_this, path, display, EGL_PLATFORM_GBM_KHR);
+    return SDL_EGL_LoadLibrary(_this, path, display);
 #endif
     return true;
 }
@@ -123,10 +125,10 @@ static bool KMSDRM_GLES_SwapWindowFenced(SDL_VideoDevice *_this, SDL_Window * wi
     SDL_DisplayData *dispdata = SDL_GetDisplayDriverDataForWindow(window);
     KMSDRM_FBInfo *fb;
     KMSDRM_PlaneInfo info;
-    const bool modesetting = windata->egl_surface_dirty;
+    bool modesetting = false;
 
-    if (modesetting) {
-        KMSDRM_CreateSurfaces(_this, window);
+    if (windata->egl_surface_dirty) {
+        modesetting = KMSDRM_UpdateSurfaces(_this, window);
     }
 
     SDL_zero(info);
@@ -292,10 +294,10 @@ static bool KMSDRM_GLES_SwapWindowDoubleBuffered(SDL_VideoDevice *_this, SDL_Win
     SDL_DisplayData *dispdata = SDL_GetDisplayDriverDataForWindow(window);
     KMSDRM_FBInfo *fb;
     KMSDRM_PlaneInfo info;
-    const bool modesetting = windata->egl_surface_dirty;
+    bool modesetting = false;
 
-    if (modesetting) {
-        KMSDRM_CreateSurfaces(_this, window);
+    if (windata->egl_surface_dirty) {
+        modesetting = KMSDRM_UpdateSurfaces(_this, window);
     }
 
     SDL_zero(info);
@@ -403,7 +405,7 @@ static bool KMSDRM_GLES_SwapWindowLegacy(SDL_VideoDevice *_this, SDL_Window *win
 
     // Recreate the GBM / EGL surfaces if the display mode has changed
     if (windata->egl_surface_dirty) {
-        KMSDRM_CreateSurfaces(_this, window);
+        KMSDRM_UpdateSurfaces(_this, window);
     }
 
     /* Wait for confirmation that the next front buffer has been flipped, at which
@@ -470,6 +472,13 @@ static bool KMSDRM_GLES_SwapWindowLegacy(SDL_VideoDevice *_this, SDL_Window *win
 
         ret = KMSDRM_drmModePageFlip(viddata->drm_fd, dispdata->crtc.crtc->crtc_id,
                                      fb_info->fb_id, flip_flags, &windata->waiting_for_flip);
+
+        // some drivers apparently claim they can do async page flip but can't (or have intermittent problems),
+        // so in this specific case just retry without the async flag. If it still fails after that, oh well.
+        if ((ret == -EINVAL) && (flip_flags & DRM_MODE_PAGE_FLIP_ASYNC)) {
+            flip_flags &= ~DRM_MODE_PAGE_FLIP_ASYNC;
+            ret = KMSDRM_drmModePageFlip(viddata->drm_fd, dispdata->crtc.crtc->crtc_id, fb_info->fb_id, flip_flags, &windata->waiting_for_flip);
+        }
 
         if (ret == 0) {
             windata->waiting_for_flip = true;

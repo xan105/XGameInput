@@ -35,6 +35,7 @@
 #include "SDL_x11pen.h"
 #include "SDL_x11touch.h"
 #include "SDL_x11video.h"
+#include "SDL_x11wgpu.h"
 #include "SDL_x11xfixes.h"
 #include "SDL_x11xinput2.h"
 #include "SDL_x11messagebox.h"
@@ -52,9 +53,21 @@ static void X11_VideoQuit(SDL_VideoDevice *_this);
 
 // X11 driver bootstrap functions
 
+static int X11_IgnoreAllErrors(Display *d, XErrorEvent *e)
+{
+    return 0;
+}
+
 static void X11_DeleteDevice(SDL_VideoDevice *device)
 {
     SDL_VideoData *data = device->internal;
+
+    // We ran into a really broken X11+Mesa+remoteGLX that triggers an X11 error on
+    //  shutdown. Doesn't hurt to catch, and ignore, the error here. It probably leaks in
+    //  Xlib, but it's better than crashing in Xlib! Normal X11 setups don't ever trigger
+    //  an error here, so this is purely defensive.
+    int (*prev_handler)(Display *, XErrorEvent *) = X11_XSetErrorHandler(X11_IgnoreAllErrors);
+
     if (device->vulkan_config.loader_handle) {
         device->Vulkan_UnloadLibrary(device);
     }
@@ -64,6 +77,8 @@ static void X11_DeleteDevice(SDL_VideoDevice *device)
     if (data->request_display) {
         X11_XCloseDisplay(data->request_display);
     }
+    X11_XSetErrorHandler(prev_handler);
+
     SDL_free(data->windowlist);
     SDL_free(device->internal);
     SDL_free(device);
@@ -75,6 +90,16 @@ static bool X11_IsXWayland(Display *d)
 {
     int opcode, event, error;
     return X11_XQueryExtension(d, "XWAYLAND", &opcode, &event, &error) == True;
+}
+
+static bool X11_IsWSL(void)
+{
+#ifdef SDL_PLATFORM_LINUX
+    if (SDL_GetPathInfo("/proc/sys/fs/binfmt_misc/WSLInterop", NULL) || SDL_GetPathInfo("/run/WSL", NULL)) { // if either of these exist, we're on WSL.
+         return true;
+    }
+#endif
+    return false;
 }
 
 static SDL_VideoDevice *X11_CreateDevice(void)
@@ -169,6 +194,7 @@ static SDL_VideoDevice *X11_CreateDevice(void)
     device->SetWindowAspectRatio = X11_SetWindowAspectRatio;
     device->GetWindowBordersSize = X11_GetWindowBordersSize;
     device->SetWindowOpacity = X11_SetWindowOpacity;
+    device->SetWindowMousePassthrough = X11_SetWindowMousePassthrough;
     device->SetWindowParent = X11_SetWindowParent;
     device->SetWindowModal = X11_SetWindowModal;
     device->ShowWindow = X11_ShowWindow;
@@ -228,6 +254,7 @@ static SDL_VideoDevice *X11_CreateDevice(void)
         device->GL_SwapWindow = X11_GLES_SwapWindow;
         device->GL_DestroyContext = X11_GLES_DestroyContext;
         device->GL_GetEGLSurface = X11_GLES_GetEGLSurface;
+        device->GL_SetDefaultProfileConfig = X11_GLES_SetDefaultProfileConfig;
 #ifdef SDL_VIDEO_OPENGL_GLX
     }
 #endif
@@ -258,12 +285,18 @@ static SDL_VideoDevice *X11_CreateDevice(void)
     device->Vulkan_GetPresentationSupport = X11_Vulkan_GetPresentationSupport;
 #endif
 
+#ifdef SDL_VIDEO_WEBGPU
+    device->WGPU_CreateSurface = X11_WGPU_CreateSurface;
+    device->WGPU_DestroySurface = X11_WGPU_DestroySurface;
+#endif
+
 #ifdef SDL_USE_LIBDBUS
     if (SDL_SystemTheme_Init())
         device->system_theme = SDL_SystemTheme_Get();
 #endif
 
-    device->device_caps = VIDEO_DEVICE_CAPS_HAS_POPUP_WINDOW_SUPPORT;
+    device->device_caps = VIDEO_DEVICE_CAPS_HAS_POPUP_WINDOW_SUPPORT |
+                          VIDEO_DEVICE_CAPS_SLOW_FRAMEBUFFER;
 
     data->is_xwayland = X11_IsXWayland(x11_display);
     if (data->is_xwayland) {
@@ -271,6 +304,10 @@ static SDL_VideoDevice *X11_CreateDevice(void)
 
         device->device_caps |= VIDEO_DEVICE_CAPS_MODE_SWITCHING_EMULATED |
                                VIDEO_DEVICE_CAPS_SENDS_FULLSCREEN_DIMENSIONS;
+    }
+    if (X11_IsWSL()) {
+        // On WSL, direct X11 is faster than using OpenGL for window framebuffers, so try to detect WSL and avoid texture framebuffer.
+        device->device_caps &= ~VIDEO_DEVICE_CAPS_SLOW_FRAMEBUFFER;
     }
 
     return device;
@@ -340,7 +377,7 @@ static void X11_CheckWindowManager(SDL_VideoDevice *_this)
 
     if (!wm_window) {
 #ifdef DEBUG_WINDOW_MANAGER
-        printf("Couldn't get _NET_SUPPORTING_WM_CHECK property\n");
+        SDL_Log("Couldn't get _NET_SUPPORTING_WM_CHECK property");
 #endif
         return;
     }
@@ -348,7 +385,7 @@ static void X11_CheckWindowManager(SDL_VideoDevice *_this)
 
 #ifdef DEBUG_WINDOW_MANAGER
     wm_name = X11_GetWindowTitle(_this, wm_window);
-    printf("Window manager: %s\n", wm_name);
+    SDL_Log("Window manager: %s", wm_name);
     SDL_free(wm_name);
 #endif
 }
@@ -369,6 +406,7 @@ static bool X11_VideoInit(SDL_VideoDevice *_this)
     GET_ATOM(WM_DELETE_WINDOW);
     GET_ATOM(WM_NAME);
     GET_ATOM(WM_TRANSIENT_FOR);
+    GET_ATOM(WM_STATE);
     GET_ATOM(_NET_WM_STATE);
     GET_ATOM(_NET_WM_STATE_HIDDEN);
     GET_ATOM(_NET_WM_STATE_FOCUSED);
@@ -471,12 +509,6 @@ void X11_VideoQuit(SDL_VideoDevice *_this)
     if (data->xsettings_window) {
         X11_XDestroyWindow(data->display, data->xsettings_window);
     }
-
-#ifdef X_HAVE_UTF8_STRING
-    if (data->im) {
-        X11_XCloseIM(data->im);
-    }
-#endif
 
     X11_QuitXinput2(_this);
     X11_QuitModes(_this);
