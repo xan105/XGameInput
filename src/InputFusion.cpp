@@ -35,6 +35,7 @@ void InputFusion_SDL_SetHints() {
         SDL_SetHint(SDL_HINT_JOYSTICK_DIRECTINPUT, "1");                // Dinput8
         SDL_SetHint(SDL_HINT_XINPUT_ENABLED, "1");                      // Xinput
         SDL_SetHint(SDL_HINT_JOYSTICK_GAMEINPUT, "1");                  // GameInput
+        // NB: WGI (WinRT) and RAW Input were removed in SDL 3.6
     #endif
     SDL_SetHint(SDL_HINT_JOYSTICK_HIDAPI, "1");                         // HID
     SDL_SetHint(SDL_HINT_JOYSTICK_HIDAPI_PS3, "1");
@@ -42,9 +43,13 @@ void InputFusion_SDL_SetHints() {
     SDL_SetHint(SDL_HINT_JOYSTICK_HIDAPI_PS5, "1");
     SDL_SetHint(SDL_HINT_JOYSTICK_ENHANCED_REPORTS, "1");
 
-    // https://github.com/libsdl-org/SDL/pull/14353
-    // Should be merged in SDL3 3.6
+    SDL_SetHint(SDL_HINT_JOYSTICK_ASYNC, "0");                         // Will this have adverse effect to our signal thread sync when enabled?
+                                                                       // https://github.com/libsdl-org/SDL/issues/15403
+                                                                       // https://github.com/libsdl-org/SDL/issues/16951
+
     //SDL_SetHint(SDL_HINT_JOYSTICK_DSU, "1");                         // DualShock UDP (DS4Windows, BetterJoy, etc.)
+                                                                       // SDL3 3.6
+                                                                       // https://github.com/libsdl-org/SDL/pull/14353                                                                      
 }
 
 bool InputFusion_SDL_Init() {
@@ -76,9 +81,6 @@ void InputFusion_SDL_EventLoop() {
                 case SDL_EVENT_GAMEPAD_ADDED: {
                     SDL_JoystickID id = event.gdevice.which;
                     SDL_Gamepad* gamepad = SDL_OpenGamepad(id);
-                    if (gamepad != nullptr) {
-                        // Do Something
-                    }
                     break;
                 }
                 case SDL_EVENT_GAMEPAD_REMOVED: {
@@ -116,9 +118,9 @@ void InputFusion_SDL_CloseGamepads() {
         SDL_JoystickID id = gamepads[i];
         SDL_Gamepad* gamepad = SDL_GetGamepadFromID(id);
         if (gamepad == nullptr) continue;
-        SDL_SetGamepadPlayerIndex(gamepad, -1); //turn off player light
+        SDL_SetGamepadPlayerIndex(gamepad, -1); // Turn off player light
         if (SDL_GetGamepadType(gamepad) == SDL_GAMEPAD_TYPE_PS4) {
-            SDL_SetGamepadLED(gamepad, 10, 20, 20); //Not the exact default color (no player) but close enough
+            SDL_SetGamepadLED(gamepad, 10, 20, 20); // Not the exact default color (no player) but close enough
         }
         SDL_CloseGamepad(gamepad);
     }
@@ -129,10 +131,10 @@ void InputFusion_Start() {
     #ifdef _DEBUG
         SDL_SetLogPriorities(SDL_LOG_PRIORITY_DEBUG);
     #endif
-    InputFusion_SDL_SetHints();
     #ifdef _WIN32
         InputFusion_Detours_SetHooks();
     #endif
+    InputFusion_SDL_SetHints();
     if (InputFusion_SDL_Init()) {
         InputFusion_SDL_EventLoop();
         InputFusion_SDL_CloseGamepads();
