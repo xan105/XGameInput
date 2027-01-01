@@ -15,31 +15,28 @@ This is the _"XInput2_0.dll"_ Microsoft never gave us.
 # What changed over the original XInput?
 
   - **Broader controller support:** Supports Xbox, PlayStation, Nintendo, and over 200 other controllers through SDL3.
-  
   - **More buttons:** Supports up to 32 buttons, including rear paddles, touchpad button, and other special buttons.
+  - **More controllers:** Increases the maximum number of supported controllers from `4` to `8`.
   
-  - **Trigger motor support:** `XGameInputSetState()` also supports trigger motors (e.g. Xbox's Impulse triggers).
-  
-  - **New APIs:**
+  - **Modern controller features:**  touchpads, gyroscopes, accelerometers, haptic triggers, etc.
+    + `XGameInputSetState()` supports trigger motors (Xbox's Impulse triggers).
     + `XGameInputSetTriggerEffect()`: (Dualsense) Send a trigger effect (weapon, vibration, feedback).
     + `XGameInputGetTouchpad()`: Retrieves the state of fingers on a touchpad.
     + `XGameInputGetMotionSensors()`: Retrieves the controller's accelerometer and gyroscope data.
     + `XGameInputSetLED()`: Updates the gamepad's LED.
-    + `XGameInputGetSteamHandle()`: Returns a Steam's [InputHandle_t](https://partner.steamgames.com/doc/api/ISteamInput#InputHandle_t) for better integration with the Steam Input API
-
-  - **Expanded capabilities reporting:** `XGameInputGetCapabilities()` provides:
+  
+  - **Expanded capabilities reporting:** `XGameInputGetCapabilities()` provides
     + Gamepad type (PS4, PS5, Xbox 360, Steam Controller, etc.). 
     + Vendor and product IDs.
     + Connection status (whether the gamepad is connected wirelessly).
-    + Support for rumble, LEDs, touchpads, gyroscopes, capacitive sensors, and other features.
-  
-  - **Simplified API:** Keeps the API focused with fewer, more straightforward functions:
+    + Feature flags for rumble, LEDs, touchpads, gyroscopes, capacitive sensors, etc. to easily know which features are supported by a controller.
+
+  - **Simplified API and QOL changes**
     + Removed legacy and unsupported XInput APIs on modern versions of Windows.
     + Merged standard functions with their corresponding hidden `_Ex()` variants.
     + `XGameInputGetState()` returns the gamepad state directly (button press, axis and trigger values).
     + Uses normalized floating-point values for analog inputs and vibration (e.g. `0.0f` to `1.0f`) instead of raw integers, making values easier to understand and work with.
-       
-  - **More connected controllers:** Increases the maximum number of supported controllers from `4` to `8`.
+    + `XGameInputGetSteamHandle()`: Returns a Steam's [InputHandle_t](https://partner.steamgames.com/doc/api/ISteamInput#InputHandle_t) for better integration with the Steam Input API
 
 Some structures have been slightly modified, while others have been completely overhauled. However, the underlying semantics and overall feel remain faithful to the original. The API retains XInput's familiar programming model.
 
@@ -53,7 +50,7 @@ XInput's appeal was its flat, straightforward C API: simple functions with no un
 
 Looking at GameInput's design _(XInput supposed successor)_, I can't help but see echoes of the DirectInput era: a growing maze of interfaces, objects, and methods that keeps expanding with each iteration. Having tried to reimplement DirectInput 1 through 8 on top of SDL3 for [InputFusion](https://github.com/xan105/InputFusion), this is exactly the kind of complexity I hoped we had left behind.
 
-If you are a game developer, you should probably use SDL3. But if you don't want to deal with SDL3's quirks and specifics, and just want a straightforward, XInput-style API that works with modern controllers, this project is for you.
+If you are a game developer, you should probably just use SDL3. But if you don't want to deal with SDL3's quirks and specifics, and just want a straightforward, XInput-style API that works with modern controllers, this project is for you.
 
 # Usage Example
 
@@ -67,11 +64,9 @@ int main()
     for (DWORD i=0; i < XGAMEINPUT_PLAYER_MAX; i++ )
     {
       XGAMEINPUT_GAMEPAD gamepad{};
-      result = XGameInputGetState(i, &gamepad);
-      if(result == XGAMEINPUT_SUCCESS)
+      if(XGameInputGetState(i, &gamepad) == XGAMEINPUT_SUCCESS)
       {
           // Controller is connected
-          
           if (gamepad.Buttons & XGAMEINPUT_BUTTON_DPAD_UP) {
               // The button is pressed
           }
@@ -88,6 +83,7 @@ int main()
 
 ```cpp
 XGAMEINPUT_VIBRATION vibration{};
+DWORD playerIndex = 0;
 
 // Values are normalized 0 to 1. 
 // Zero signifies that the motor is not used at all
@@ -97,7 +93,7 @@ vibration.LeftMotorSpeed    = 0.50f;  // 50% force
 vibration.RightMotorSpeed   = 0.25f;  // 25% force
 vibration.LeftTriggerSpeed  = 0.0f;   // Xbox Impulse trigger
 vibration.RightTriggerSpeed = 0.0f;   // Xbox Impulse trigger
-XGameInputSetState(i, &vibration);
+XGameInputSetState(playerIndex, &vibration);
 ```
 
 </details>
@@ -170,7 +166,9 @@ XGameInputSetTriggerEffect(
 
 ```cpp
 XGAMEINPUT_TOUCHPAD touchpad = {};
-DWORD result = XGameInputGetTouchpad(0, 0, &touchpad);
+DWORD playerIndex = 0;
+DWORD touchpadIndex = 0;
+DWORD result = XGameInputGetTouchpad(playerIndex, touchpadIndex, &touchpad);
 if (result == XGAMEINPUT_SUCCESS) {
     for (int i = 0; i < touchpad.FingerCount; ++i)
     {
@@ -194,9 +192,8 @@ if (result == XGAMEINPUT_SUCCESS) {
 <summary>Motion Sensor (accel and gyro data)</summary>
 
 ```cpp
-DWORD playerIndex = 0;
 XGAMEINPUT_MOTION_SENSORS sensors{};
-
+DWORD playerIndex = 0;
 if (XGameInputGetMotionSensors(playerIndex, &sensors) == XGAMEINPUT_SUCCESS)
 {
   printf("Accelerometer: X=%.3f Y=%.3f Z=%.3f (Rate: %.1f Hz)\n",
@@ -245,8 +242,8 @@ if (XGameInputGetBatteryInfo(i, &battery) == XGAMEINPUT_SUCCESS) {
 </details>
 
 > [!TIP]
-> You are welcome to reuse any code from the [testcontroller](./test/testcontroller/src/testcontroller_console/main.cpp) that may be useful for your own projects.
-> It is provided under a different license than the main library.
+> You are welcome to reuse any code from the [testcontroller](./test/testcontroller/src/) (GUI or console) that may be useful for your own projects.
+> They are provided under a different license than the main library.
 
 # Bindings
 
