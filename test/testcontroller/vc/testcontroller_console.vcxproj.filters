@@ -28,7 +28,7 @@
     </ClInclude>
   </ItemGroup>
   <ItemGroup>
-    <Image Include="..\src\testcontroller_console\icon.ico">
+    <Image Include="..\assets\icon.ico">
       <Filter>Resource Files</Filter>
     </Image>
   </ItemGroup>

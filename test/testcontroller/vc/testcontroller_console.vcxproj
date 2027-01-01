@@ -178,7 +178,7 @@
     <ClInclude Include="..\src\testcontroller_console\version.h" />
   </ItemGroup>
   <ItemGroup>
-    <Image Include="..\src\testcontroller_console\icon.ico" />
+    <Image Include="..\assets\icon.ico" />
   </ItemGroup>
   <ItemGroup>
     <ResourceCompile Include="..\src\testcontroller_console\testcontroller_console.rc" />

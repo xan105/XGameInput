@@ -1,0 +1,7 @@
+<Solution>
+  <Configurations>
+    <BuildType Name="Release" />
+    <Platform Name="x64" />
+  </Configurations>
+  <Project Path="testcontroller_gui.vcxproj" Id="63d78b0d-d07d-4035-800e-54564f1422a1" />
+</Solution>

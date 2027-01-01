@@ -1,6 +1,6 @@
 /*
 Copyright (c) Anthony Beaumont
-The source code in this directory, unless otherwise noted, falls under the MIT License
+The source code of this example, unless otherwise noted, falls under the MIT license
 which is different(more permissive) than XGameInput's and InputFusion's license (LGPL3).
 */
 
