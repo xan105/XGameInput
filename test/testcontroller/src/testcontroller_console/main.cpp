@@ -26,6 +26,7 @@ namespace
     constexpr auto RumbleDuration = std::chrono::milliseconds(200);
     constexpr float RumbleLeftMotor = 0.48829f;
     constexpr float RumbleRightMotor = 0.48829f;
+    constexpr bool GuideBtnDisconnectController = false;            // Disconnect controller before exiting (Dualshock 4)
 
     struct ButtonInfo
     {
@@ -395,6 +396,12 @@ int main()
             {
                 SetRumble(0.0f, 0.0f);
                 rumbling = false;
+
+                if (GuideBtnDisconnectController) {
+                    std::cout << "\n[INFO] Disconnecting Gamepad...\n" << std::flush;
+                    XGameInputDisconnect(ControllerIndex);
+                }
+
                 std::cout << "\n[INFO] GUIDE button pressed. Force exiting.\n" << std::flush;
                 return 0;
             }

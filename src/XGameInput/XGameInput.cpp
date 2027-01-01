@@ -19,6 +19,7 @@ distributed under the GNU LESSER GENERAL PUBLIC LICENSE Version 3.
 #include <algorithm>
 #include "../InputFusion.h"
 #include "../Gamepad/dualsense.h"
+#include "../Gamepad/dualshock4.h"
 
 namespace {
 
@@ -549,11 +550,44 @@ extern "C" {
           return XGAMEINPUT_ERROR_DEVICE_NOT_CONNECTED;
       }
 
-      if (dualsense::SetTriggerEffect(gamepad, trigger_mask, effect)) {
-          SDL_UpdateGamepads();
+      SDL_GamepadType type = SDL_GetGamepadType(gamepad);
+      switch(type)
+      {
+          case SDL_GAMEPAD_TYPE_PS5: {
+              if (dualsense::SetTriggerEffect(gamepad, trigger_mask, effect)) {
+                  SDL_UpdateGamepads();
+              }
+              break;
+          }
       }
 
       return XGAMEINPUT_SUCCESS;
+    }
+    
+    uint32_t XGAMEINPUT_API XGameInputDisconnect(uint32_t PlayerIndex) {
+        if (PlayerIndex >= XGAMEINPUT_PLAYER_MAX) {
+            return XGAMEINPUT_ERROR_BAD_ARGUMENTS;
+        }
+
+        InputFusion_SDL_WaitReady();
+
+        SDL_Gamepad* gamepad = SDL_GetGamepadFromPlayerIndex(PlayerIndex);
+        if (gamepad == nullptr) {
+            return XGAMEINPUT_ERROR_DEVICE_NOT_CONNECTED;
+        }
+
+        SDL_GamepadType type = SDL_GetGamepadType(gamepad);
+        switch(type)
+        {
+            case SDL_GAMEPAD_TYPE_PS4: {
+                if (dualshock4::DisconnectBluetooth(gamepad)) {
+                    SDL_UpdateGamepads();
+                }
+                break;
+            }
+        }
+
+        return XGAMEINPUT_SUCCESS;
     }
     
     uint32_t XGAMEINPUT_API XGameInputShutdown() {

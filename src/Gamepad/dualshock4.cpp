@@ -7,7 +7,8 @@ The following ressources were used as reference:
 
 - https://controllers.fandom.com/wiki/Sony_DualShock_4
 
-NB: This code is at the moment still untested on real hardware.
+NB: Bluetooth code path is untested on real hardware.
+    Only the Sony DUALSHOCK 4 USB Wireless Adaptor has been tested so far.
 */
 
 #include "dualshock4.h"
@@ -22,23 +23,17 @@ namespace dualshock4 {
             return false;
         }
 
-        SDL_GamepadType type = SDL_GetGamepadType(gamepad);
-        if (type != SDL_GAMEPAD_TYPE_PS4) {
-            return false;
-        }
-
         const uint16_t VID = SDL_GetGamepadVendor(gamepad);
         const uint16_t PID = SDL_GetGamepadProduct(gamepad);
         if (VID != VID_SONY) {
           return false;
         }
-        
-        SDL_JoystickConnectionState connectionState = SDL_GetGamepadConnectionState(gamepad);
-        if (connectionState == SDL_JOYSTICK_CONNECTION_WIRED && PID != PID_SONYWA) {
-            return false;
-        }
-        else if (connectionState != SDL_JOYSTICK_CONNECTION_WIRELESS) {
-            return false;
+
+        if (PID != PID_SONYWA) {
+            SDL_JoystickConnectionState connectionState = SDL_GetGamepadConnectionState(gamepad);
+            if (connectionState != SDL_JOYSTICK_CONNECTION_WIRELESS) {
+                return false;
+            }
         }
 
         const char* path = SDL_GetGamepadPath(gamepad);
@@ -58,7 +53,7 @@ namespace dualshock4 {
             std::array<uint8_t, 17> report{};
             report[0] = 0xE2;  // Report ID   
             report[1] = 0x02;  // Disconnect command
-            result = (SDL_hid_send_feature_report(device, report.data(), report.size()) == static_cast<int>(report.size());
+            result = (SDL_hid_send_feature_report(device, report.data(), report.size()) == static_cast<int>(report.size()));
             break;
           }
           case PID_DS4_V1:
@@ -71,7 +66,7 @@ namespace dualshock4 {
             report[45] = 0xEF;
             report[46] = 0xA2;
             report[47] = 0x23;
-            result = (SDL_hid_send_feature_report(device, report.data(), report.size()) == static_cast<int>(report.size());
+            result = (SDL_hid_send_feature_report(device, report.data(), report.size()) == static_cast<int>(report.size()));
             break;
           }
         }

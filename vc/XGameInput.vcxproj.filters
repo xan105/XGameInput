@@ -50,6 +50,9 @@
     <ClCompile Include="..\src\event.cpp">
       <Filter>Source Files</Filter>
     </ClCompile>
+    <ClCompile Include="..\src\Gamepad\dualshock4.cpp">
+      <Filter>Source Files\Gamepad</Filter>
+    </ClCompile>
   </ItemGroup>
   <ItemGroup>
     <None Include="..\src\XGameInput\XGameInput.def">
@@ -80,6 +83,9 @@
     </ClInclude>
     <ClInclude Include="..\src\event.h">
       <Filter>Header Files</Filter>
+    </ClInclude>
+    <ClInclude Include="..\src\Gamepad\dualshock4.h">
+      <Filter>Header Files\Gamepad</Filter>
     </ClInclude>
   </ItemGroup>
 </Project>

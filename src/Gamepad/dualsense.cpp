@@ -20,6 +20,7 @@ NB: This code is at the moment still untested on real hardware as I unforunately
 */
 
 #include "dualsense.h"
+#include <cstring>
 
 namespace dualsense {
 
@@ -35,33 +36,28 @@ namespace dualsense {
             return false;
         }
 
-        SDL_GamepadType type = SDL_GetGamepadType(gamepad);
-        if (type != SDL_GAMEPAD_TYPE_PS5) {
-            return false;
-        }
-        
         SDL_DS5_EffectsState effects;
         SDL_zero(effects);
         effects.ucEnableBits1 = trigger_mask;
             
         if (trigger_mask & DS5_TRIGGER_EFFECT_LEFT) {
-            memcpy(effects.rgucLeftTriggerEffect, effect, 11);
+            std::memcpy(effects.rgucLeftTriggerEffect, effect, 11);
         }
             
         if (trigger_mask & DS5_TRIGGER_EFFECT_RIGHT) {
-            memcpy(effects.rgucRightTriggerEffect, effect, 11);
+            std::memcpy(effects.rgucRightTriggerEffect, effect, 11);
         }
 
         return SDL_SendGamepadEffect(gamepad, &effects, sizeof(effects));
     }
 
     bool CreateFeedbackEffect(uint8_t buffer[DS5_TRIGGER_EFFECT_SIZE], uint8_t position, uint8_t strength){
-        if (buffer == NULL) {
+        if (buffer == nullptr) {
             return false;
         }
 
         // Initialize output to OFF, including on invalid input
-        memcpy(buffer, DS5_TRIGGER_EFFECT_OFF, DS5_TRIGGER_EFFECT_SIZE);
+        std::memcpy(buffer, DS5_TRIGGER_EFFECT_OFF, DS5_TRIGGER_EFFECT_SIZE);
 
         if (position > 9 || strength > 8) {
             return false;
@@ -94,12 +90,12 @@ namespace dualsense {
     }
 
     bool CreateWeaponEffect(uint8_t buffer[DS5_TRIGGER_EFFECT_SIZE], uint8_t start_position, uint8_t end_position, uint8_t strength){
-        if (buffer == NULL) {
+        if (buffer == nullptr) {
             return false;
         }
 
         // Initialize output to OFF, including on invalid input
-        memcpy(buffer, DS5_TRIGGER_EFFECT_OFF, DS5_TRIGGER_EFFECT_SIZE);
+        std::memcpy(buffer, DS5_TRIGGER_EFFECT_OFF, DS5_TRIGGER_EFFECT_SIZE);
 
         if (start_position < 2 || start_position > 7 || end_position <= start_position || end_position > 8 || strength > 8) {
             return false;
@@ -120,12 +116,12 @@ namespace dualsense {
     }
 
     bool CreateVibrationEffect(uint8_t buffer[DS5_TRIGGER_EFFECT_SIZE], uint8_t position, uint8_t amplitude, uint8_t frequency){
-        if (buffer == NULL) {
+        if (buffer == nullptr) {
             return false;
         }
         
         // Initialize output to OFF, including on invalid input
-        memcpy(buffer, DS5_TRIGGER_EFFECT_OFF, DS5_TRIGGER_EFFECT_SIZE);
+        std::memcpy(buffer, DS5_TRIGGER_EFFECT_OFF, DS5_TRIGGER_EFFECT_SIZE);
 
         if (position > 9 || amplitude > 8) {
             return false;

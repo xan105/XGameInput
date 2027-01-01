@@ -71,28 +71,28 @@
   </ImportGroup>
   <PropertyGroup Label="UserMacros" />
   <PropertyGroup Condition="'$(Configuration)|$(Platform)'=='Debug|Win32'">
-    <OutDir>..\..\build\$(ProjectName)\output\$(Platform)\$(Configuration)\</OutDir>
-    <IntDir>..\..\build\$(ProjectName)\artifacts\$(Platform)\$(Configuration)\</IntDir>
-    <IncludePath>..\..\..\..\src\XGameInput;$(IncludePath)</IncludePath>
-    <LibraryPath>..\..\..\..\build\XGameInput\output\Win32\Debug\;$(LibraryPath)</LibraryPath>
+    <OutDir>..\build\$(ProjectName)\output\$(Platform)\$(Configuration)\</OutDir>
+    <IntDir>..\build\$(ProjectName)\artifacts\$(Platform)\$(Configuration)\</IntDir>
+    <IncludePath>..\..\..\src\XGameInput;$(IncludePath)</IncludePath>
+    <LibraryPath>..\..\..\build\XGameInput\output\Win32\Debug\;$(LibraryPath)</LibraryPath>
   </PropertyGroup>
   <PropertyGroup Condition="'$(Configuration)|$(Platform)'=='Release|Win32'">
-    <OutDir>..\..\build\$(ProjectName)\output\$(Platform)\$(Configuration)\</OutDir>
-    <IntDir>..\..\build\$(ProjectName)\artifacts\$(Platform)\$(Configuration)\</IntDir>
-    <IncludePath>..\..\..\..\src\XGameInput;$(IncludePath)</IncludePath>
-    <LibraryPath>..\..\..\..\build\XGameInput\output\Win32\Release\;$(LibraryPath)</LibraryPath>
+    <OutDir>..\build\$(ProjectName)\output\$(Platform)\$(Configuration)\</OutDir>
+    <IntDir>..\build\$(ProjectName)\artifacts\$(Platform)\$(Configuration)\</IntDir>
+    <IncludePath>..\..\..\src\XGameInput;$(IncludePath)</IncludePath>
+    <LibraryPath>..\..\..\build\XGameInput\output\Win32\Release\;$(LibraryPath)</LibraryPath>
   </PropertyGroup>
   <PropertyGroup Condition="'$(Configuration)|$(Platform)'=='Debug|x64'">
-    <OutDir>..\..\build\$(ProjectName)\output\$(Platform)\$(Configuration)\</OutDir>
-    <IntDir>..\..\build\$(ProjectName)\artifacts\$(Platform)\$(Configuration)\</IntDir>
-    <IncludePath>..\..\..\..\src\XGameInput;$(IncludePath)</IncludePath>
-    <LibraryPath>..\..\..\..\build\XGameInput\output\x64\Debug\;$(LibraryPath)</LibraryPath>
+    <OutDir>..\build\$(ProjectName)\output\$(Platform)\$(Configuration)\</OutDir>
+    <IntDir>..\build\$(ProjectName)\artifacts\$(Platform)\$(Configuration)\</IntDir>
+    <IncludePath>..\..\..\src\XGameInput;$(IncludePath)</IncludePath>
+    <LibraryPath>..\..\..\build\XGameInput\output\x64\Debug\;$(LibraryPath)</LibraryPath>
   </PropertyGroup>
   <PropertyGroup Condition="'$(Configuration)|$(Platform)'=='Release|x64'">
-    <OutDir>..\..\build\$(ProjectName)\output\$(Platform)\$(Configuration)\</OutDir>
-    <IntDir>..\..\build\$(ProjectName)\artifacts\$(Platform)\$(Configuration)\</IntDir>
-    <IncludePath>..\..\..\..\src\XGameInput;$(IncludePath)</IncludePath>
-    <LibraryPath>..\..\..\..\build\XGameInput\output\x64\Release\;$(LibraryPath)</LibraryPath>
+    <OutDir>..\build\$(ProjectName)\output\$(Platform)\$(Configuration)\</OutDir>
+    <IntDir>..\build\$(ProjectName)\artifacts\$(Platform)\$(Configuration)\</IntDir>
+    <IncludePath>..\..\..\src\XGameInput;$(IncludePath)</IncludePath>
+    <LibraryPath>..\..\..\build\XGameInput\output\x64\Release\;$(LibraryPath)</LibraryPath>
   </PropertyGroup>
   <ItemDefinitionGroup Condition="'$(Configuration)|$(Platform)'=='Debug|Win32'">
     <ClCompile>
@@ -171,17 +171,17 @@
     </Manifest>
   </ItemDefinitionGroup>
   <ItemGroup>
-    <ClCompile Include="..\..\src\testcontroller_console\main.cpp" />
+    <ClCompile Include="..\src\testcontroller_console\main.cpp" />
   </ItemGroup>
   <ItemGroup>
-    <ClInclude Include="..\..\src\testcontroller_console\resource.h" />
-    <ClInclude Include="..\..\src\testcontroller_console\version.h" />
+    <ClInclude Include="..\src\testcontroller_console\resource.h" />
+    <ClInclude Include="..\src\testcontroller_console\version.h" />
   </ItemGroup>
   <ItemGroup>
-    <Image Include="..\..\src\testcontroller_console\icon.ico" />
+    <Image Include="..\src\testcontroller_console\icon.ico" />
   </ItemGroup>
   <ItemGroup>
-    <ResourceCompile Include="..\..\src\testcontroller_console\testcontroller_console.rc" />
+    <ResourceCompile Include="..\src\testcontroller_console\testcontroller_console.rc" />
   </ItemGroup>
   <Import Project="$(VCTargetsPath)\Microsoft.Cpp.targets" />
   <ImportGroup Label="ExtensionTargets">

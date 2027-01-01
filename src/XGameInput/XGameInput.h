@@ -211,13 +211,16 @@ typedef struct _XGAMEINPUT_TRIGGER_EFFECT_PARAM {
 } XGAMEINPUT_TRIGGER_EFFECT_PARAM;
 
 // Common
+// ------
 typedef uint32_t(XGAMEINPUT_API* XGameInputGetState_t)(uint32_t PlayerIndex, XGAMEINPUT_GAMEPAD* pGamepad);
 typedef uint32_t(XGAMEINPUT_API* XGameInputSetState_t)(uint32_t PlayerIndex, const XGAMEINPUT_VIBRATION* pVibration);
 typedef uint32_t(XGAMEINPUT_API* XGameInputGetCapabilities_t)(uint32_t PlayerIndex, XGAMEINPUT_CAPABILITIES* pCapabilities);
 typedef uint32_t(XGAMEINPUT_API* XGameInputGetBatteryInfo_t)(uint32_t PlayerIndex, XGAMEINPUT_BATTERY_INFORMATION *pBatteryInfo);
 // Steam Input
+// -----------
 typedef uint32_t(XGAMEINPUT_API* XGameInputGetSteamHandle_t)(uint32_t PlayerIndex, uint64_t* pInputHandle);
 // Hardware specific
+// -----------------
 typedef uint32_t(XGAMEINPUT_API* XGameInputSetLED_t)(uint32_t PlayerIndex, const XGAMEINPUT_GAMEPAD_LED* pRGB);
 typedef uint32_t(XGAMEINPUT_API* XGameInputGetTouchpad_t)(uint32_t PlayerIndex, uint32_t TouchPadIndex, XGAMEINPUT_TOUCHPAD* pTouchPad);
 typedef uint32_t(XGAMEINPUT_API* XGameInputGetMotionSensors_t)(uint32_t PlayerIndex, XGAMEINPUT_MOTION_SENSORS* pSensors);
@@ -227,22 +230,27 @@ typedef uint32_t(XGAMEINPUT_API* XGameInputSetTriggerEffect_t)(
     XGAMEINPUT_TRIGGER_EFFECT trigger,
     XGAMEINPUT_TRIGGER_EFFECT_MODE mode,
     const XGAMEINPUT_TRIGGER_EFFECT_PARAM* pEffectParam);
-// Graceful shutdown (Linux or dynamic lib unloading)  
+typedef uint32_t(XGAMEINPUT_API* XGameInputDisconnect_t)(uint32_t PlayerIndex);
+// Graceful shutdown (Linux or dynamic lib unloading)
+// --------------------------------------------------
 typedef uint32_t(XGAMEINPUT_API* XGameInputShutdown_t)();
 
 #ifdef __cplusplus
 extern "C" {
 #endif
     // Common
+    // ------
     uint32_t XGAMEINPUT_API XGameInputGetState(uint32_t PlayerIndex, XGAMEINPUT_GAMEPAD* pGamepad);                                           // Retrieves the current state of the specified controller.
     uint32_t XGAMEINPUT_API XGameInputSetState(uint32_t PlayerIndex, const XGAMEINPUT_VIBRATION* pVibration);                                 // Sends data to the specified controller. This function is used to activate vibration motors.
     uint32_t XGAMEINPUT_API XGameInputGetCapabilities(uint32_t PlayerIndex, XGAMEINPUT_CAPABILITIES* pCapabilities);                          // Retrieves the capabilities and features of the specified controller.
     uint32_t XGAMEINPUT_API XGameInputGetBatteryInfo(uint32_t PlayerIndex, XGAMEINPUT_BATTERY_INFORMATION *pBatteryInfo);                     // Retrieves information on battery and charge state of the specified controller.
     
     // Steam Input
+    // -----------
     uint32_t XGAMEINPUT_API XGameInputGetSteamHandle(uint32_t PlayerIndex, uint64_t* pInputHandle);                                           // Returns an `InputHandle_t` for the specified controller that can be used with the Steam Input API.
     
     // Hardware specific
+    // -----------------
     uint32_t XGAMEINPUT_API XGameInputSetLED(uint32_t PlayerIndex, const XGAMEINPUT_GAMEPAD_LED* pRGB);                                       // Update the specified controller's LED color.
     uint32_t XGAMEINPUT_API XGameInputGetTouchpad(uint32_t PlayerIndex, uint32_t TouchPadIndex, XGAMEINPUT_TOUCHPAD* pTouchPad);              // Retrieves the current state of the specified touchpad of the specified controller.
     uint32_t XGAMEINPUT_API XGameInputGetMotionSensors(uint32_t PlayerIndex, XGAMEINPUT_MOTION_SENSORS* pSensors);                            // Retrieves the current state of the motions sensors (accelerometer and gyroscope data) of the specified controller.
@@ -251,9 +259,13 @@ extern "C" {
         uint32_t PlayerIndex,
         XGAMEINPUT_TRIGGER_EFFECT trigger,
         XGAMEINPUT_TRIGGER_EFFECT_MODE mode,
-        const XGAMEINPUT_TRIGGER_EFFECT_PARAM* pEffectParam);                                                                                 // Dualsense (DS5) only | Send a trigger effect to the specified trigger on the specified controller.   
+        const XGAMEINPUT_TRIGGER_EFFECT_PARAM* pEffectParam);                                                                                 // Send a trigger effect to the specified trigger on the specified controller (Dualsense only). 
                                                                                                                                               // pEffectParam can be null when mode is off.
+    uint32_t XGAMEINPUT_API XGameInputDisconnect(uint32_t PlayerIndex);                                                                       // Send a disconnect request to the specified wireless controller
+                                                                                                                                              // Currently only supports Dualshock 4 on Bluetooth or with the Sony DUALSHOCK 4 USB Wireless Adaptor. 
+                                                                                                                                              
     // Graceful shutdown (Linux or dynamic lib unloading)
+    // --------------------------------------------------
     uint32_t XGAMEINPUT_API XGameInputShutdown();                                                                                             // Shutdown and clean up XGameInput event loop and associated subsystems.
                                                                                                                                               // Call this before dynamically unloading the library or when running on Linux.
                                                                                                                                               // On Windows, this is handled automatically when `ExitProcess()` is called.                                                                                                              
