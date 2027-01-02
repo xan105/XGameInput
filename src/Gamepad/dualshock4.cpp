@@ -17,7 +17,7 @@ NB: Bluetooth code path is untested on real hardware.
 
 namespace dualshock4 {
 
-    bool DisconnectBluetooth(SDL_Gamepad* gamepad)
+    bool TurnOffBluetooth(SDL_Gamepad* gamepad)
     {
         if (gamepad == nullptr) {
             return false;

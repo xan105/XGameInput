@@ -564,7 +564,7 @@ extern "C" {
       return XGAMEINPUT_SUCCESS;
     }
     
-    uint32_t XGAMEINPUT_API XGameInputDisconnect(uint32_t PlayerIndex) {
+    uint32_t XGAMEINPUT_API XGameInputTurnOff(uint32_t PlayerIndex) {
         if (PlayerIndex >= XGAMEINPUT_PLAYER_MAX) {
             return XGAMEINPUT_ERROR_BAD_ARGUMENTS;
         }
@@ -580,9 +580,29 @@ extern "C" {
         switch(type)
         {
             case SDL_GAMEPAD_TYPE_PS4: {
-                if (dualshock4::DisconnectBluetooth(gamepad)) {
+                if (dualshock4::TurnOffBluetooth(gamepad)) {
                     SDL_UpdateGamepads();
                 }
+                break;
+            }
+            case SDL_GAMEPAD_TYPE_PS5: {
+                if (dualsense::TurnOffBluetooth(gamepad)) {
+                    SDL_UpdateGamepads();
+                }
+                break;
+            }
+            case SDL_GAMEPAD_TYPE_XBOX360: 
+            case SDL_GAMEPAD_TYPE_XBOXONE: {
+                /*
+                    - [XUSB](https://learn.microsoft.com/en-us/openspecs/windows_protocols/ms-xusbi/c0beb1e6-054f-4e2c-b6c3-7b5dff1299a5)
+                    On Windows XUSB kernel driver blocks HID report command
+                    `XInputPowerOffController()` calls XUSB (XUSB VERSION >= 1.2)
+                    Send IOCTL 0x8000A01C (Power down device)
+                    
+                    - [GIP](https://learn.microsoft.com/en-us/openspecs/windows_protocols/ms-gipusb/e7c90904-5e21-426e-b9ad-d82adeee0dbc)
+                    `IGameInputDevice::PowerOff()` was never implemented and was removed in v1.
+                    GIP Power off command: https://stackoverflow.com/questions/79701207/how-to-write-data-to-a-gip-device-xbox-series-controller
+                */
                 break;
             }
         }

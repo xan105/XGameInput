@@ -21,5 +21,5 @@ namespace dualshock4 {
     constexpr uint16_t PID_DS4_V1 = 0x05C4;
     constexpr uint16_t PID_DS4_V2 = 0x09CC;
 
-    bool DisconnectBluetooth(SDL_Gamepad* gamepad);    
+    bool TurnOffBluetooth(SDL_Gamepad* gamepad);    
 }

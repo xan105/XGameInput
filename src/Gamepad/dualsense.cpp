@@ -20,6 +20,8 @@ NB: This code is at the moment still untested on real hardware as I unforunately
 */
 
 #include "dualsense.h"
+#include <SDL3/SDL_hidapi.h>
+#include <array>
 #include <cstring>
 
 namespace dualsense {
@@ -27,6 +29,50 @@ namespace dualsense {
     // SDL 3.6
     // Added SDL_PROP_GAMEPAD_CONTAINER_ID_STRING to match a controller with its associated audio device, e.g. a DualSense controller connected over USB
 
+    bool TurnOffBluetooth(SDL_Gamepad* gamepad)
+    {
+        if (gamepad == nullptr) {
+            return false;
+        }
+
+        const uint16_t VID = SDL_GetGamepadVendor(gamepad);
+        const uint16_t PID = SDL_GetGamepadProduct(gamepad);
+        if (VID != VID_SONY) {
+          return false;
+        }
+
+        SDL_JoystickConnectionState connectionState = SDL_GetGamepadConnectionState(gamepad);
+        if (connectionState != SDL_JOYSTICK_CONNECTION_WIRELESS) {
+            return false;
+        }
+
+        const char* path = SDL_GetGamepadPath(gamepad);
+        if (path == nullptr) {
+            return false;
+        }
+
+        SDL_hid_device* device = SDL_hid_open_path(path);
+        if (device == nullptr) {
+            return false;
+        }
+
+        bool result = false;
+        switch(PID)
+        {
+          case PID_DUALSENSE:
+          case PID_DUALSENSE_EDGE: {
+            std::array<uint8_t, 48> report{};
+            report[0] = 0x08; // Report ID
+            report[1] = 0x02; // State (1=ON / 2=OFF)
+            result = (SDL_hid_send_feature_report(device, report.data(), report.size()) == static_cast<int>(report.size()));
+            break;
+          }
+        }
+
+        SDL_hid_close(device);
+        return result;
+    }
+    
     bool SetTriggerEffect(SDL_Gamepad *gamepad, uint8_t trigger_mask, const uint8_t effect[11]){
         if (gamepad == nullptr || effect == nullptr) {
             return false;

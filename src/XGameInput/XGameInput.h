@@ -216,9 +216,11 @@ typedef uint32_t(XGAMEINPUT_API* XGameInputGetState_t)(uint32_t PlayerIndex, XGA
 typedef uint32_t(XGAMEINPUT_API* XGameInputSetState_t)(uint32_t PlayerIndex, const XGAMEINPUT_VIBRATION* pVibration);
 typedef uint32_t(XGAMEINPUT_API* XGameInputGetCapabilities_t)(uint32_t PlayerIndex, XGAMEINPUT_CAPABILITIES* pCapabilities);
 typedef uint32_t(XGAMEINPUT_API* XGameInputGetBatteryInfo_t)(uint32_t PlayerIndex, XGAMEINPUT_BATTERY_INFORMATION *pBatteryInfo);
+
 // Steam Input
 // -----------
 typedef uint32_t(XGAMEINPUT_API* XGameInputGetSteamHandle_t)(uint32_t PlayerIndex, uint64_t* pInputHandle);
+
 // Hardware specific
 // -----------------
 typedef uint32_t(XGAMEINPUT_API* XGameInputSetLED_t)(uint32_t PlayerIndex, const XGAMEINPUT_GAMEPAD_LED* pRGB);
@@ -230,7 +232,8 @@ typedef uint32_t(XGAMEINPUT_API* XGameInputSetTriggerEffect_t)(
     XGAMEINPUT_TRIGGER_EFFECT trigger,
     XGAMEINPUT_TRIGGER_EFFECT_MODE mode,
     const XGAMEINPUT_TRIGGER_EFFECT_PARAM* pEffectParam);
-typedef uint32_t(XGAMEINPUT_API* XGameInputDisconnect_t)(uint32_t PlayerIndex);
+typedef uint32_t(XGAMEINPUT_API* XGameInputTurnOff_t)(uint32_t PlayerIndex);
+
 // Graceful shutdown (Linux or dynamic lib unloading)
 // --------------------------------------------------
 typedef uint32_t(XGAMEINPUT_API* XGameInputShutdown_t)();
@@ -261,7 +264,7 @@ extern "C" {
         XGAMEINPUT_TRIGGER_EFFECT_MODE mode,
         const XGAMEINPUT_TRIGGER_EFFECT_PARAM* pEffectParam);                                                                                 // Send a trigger effect to the specified trigger on the specified controller (Dualsense only). 
                                                                                                                                               // pEffectParam can be null when mode is off.
-    uint32_t XGAMEINPUT_API XGameInputDisconnect(uint32_t PlayerIndex);                                                                       // Send a disconnect request to the specified wireless controller
+    uint32_t XGAMEINPUT_API XGameInputTurnOff(uint32_t PlayerIndex);                                                                          // Turn off the specified wireless controller.
                                                                                                                                               // Currently only supports Dualshock 4 on Bluetooth or with the Sony DUALSHOCK 4 USB Wireless Adaptor. 
                                                                                                                                               
     // Graceful shutdown (Linux or dynamic lib unloading)

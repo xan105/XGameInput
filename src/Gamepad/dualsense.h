@@ -66,10 +66,15 @@ static_assert(offsetof(SDL_DS5_EffectsState, rgucLeftTriggerEffect) == 21, "Unex
 
 namespace dualsense {
 
+    constexpr uint16_t VID_SONY           = 0x054C;
+    constexpr uint16_t PID_DUALSENSE      = 0x0CE6;
+    constexpr uint16_t PID_DUALSENSE_EDGE = 0x0DF2;
+    
     const uint8_t DS5_TRIGGER_EFFECT_OFF[DS5_TRIGGER_EFFECT_SIZE] = {
         DS5_TRIGGER_EFFECT_MODE_OFF, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0
     };
 
+    bool TurnOffBluetooth(SDL_Gamepad* gamepad);
     bool SetTriggerEffect(SDL_Gamepad* gamepad, uint8_t trigger_mask, const uint8_t effect[11]);
     bool CreateFeedbackEffect(uint8_t buffer[DS5_TRIGGER_EFFECT_SIZE], uint8_t position, uint8_t strength);
     bool CreateWeaponEffect(uint8_t buffer[DS5_TRIGGER_EFFECT_SIZE], uint8_t start_position, uint8_t end_position, uint8_t strength);
