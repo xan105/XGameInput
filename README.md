@@ -250,7 +250,7 @@ if (XGameInputGetBatteryInfo(i, &battery) == XGAMEINPUT_SUCCESS) {
     <td align="center">
       <img src="./test/screenshot_gui_ds4.png" width="400" />
       <br />
-      <em>GUI - Dualshoch 4</em>
+      <em>GUI - Dualshock 4</em>
     </td>
     <td align="center">
       <img src="./test/screenshot_gui_xbox.png" width="400" />
@@ -260,12 +260,16 @@ if (XGameInputGetBatteryInfo(i, &battery) == XGAMEINPUT_SUCCESS) {
   </tr>
 </table>
 
+_Made with [Raylib](https://github.com/raysan5/raylib)_
+
 # Bindings
 
 Bindings for other languages:
 
 - [Go](./bindings/Go/xgameinput_windows.go)
-- [Rust](./bindings/Rust/xgameinput_windows.rs)
+- [Odin](./bindings/Odin/xgameinput_windows.odin)
+- [Rust](./bindings/Rust/xgameinput.rs)
+- [C#](./bindings/CSharp/XGameInput.cs)
 
 > [!NOTE]
 > These bindings were machine-generated. I'll replace them with proper ones later. This should be enough to get things going for now.
