@@ -121,7 +121,6 @@ void InputFusion_SDL_WaitReady() {
 
 void InputFusion_SDL_CloseGamepads() {
     int count = 0;
-
     SDL_JoystickID* gamepads = SDL_GetGamepads(&count);
     if (gamepads == nullptr) return;
 

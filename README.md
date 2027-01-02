@@ -245,6 +245,21 @@ if (XGameInputGetBatteryInfo(i, &battery) == XGAMEINPUT_SUCCESS) {
 > You are welcome to reuse any code from the [testcontroller](./test/testcontroller/src/) (GUI or console) that may be useful for your own projects.
 > They are provided under a different license than the main library.
 
+<table>
+  <tr>
+    <td align="center">
+      <img src="./test/screenshot_gui.png" width="400" />
+      <br />
+      <em>Testcontroller GUI</em>
+    </td>
+    <td align="center">
+      <img src="./test/screenshot_console.png" width="400" />
+      <br />
+      <em>Testcontroller console</em>
+    </td>
+  </tr>
+</table>
+
 # Bindings
 
 Bindings for other languages:

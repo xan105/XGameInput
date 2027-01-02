@@ -5,7 +5,8 @@ found in the LICENSE file in the root directory of this source tree.
 
 The following ressources were used as reference:
 
-- https://controllers.fandom.com/wiki/Sony_DualShock_4
+- Community data for HID report
+  https://controllers.fandom.com/wiki/Sony_DualShock_4
 
 NB: This code is at the moment still untested on real hardware.
 */

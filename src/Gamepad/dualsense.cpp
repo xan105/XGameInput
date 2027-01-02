@@ -16,6 +16,9 @@ The following ressources were used as reference:
 - Unreal Engine doc was useful to confirm some assumptions
   https://dualsense.altercode.dev/v2/guides/adaptive-triggers
   
+- Community data for HID report
+  https://controllers.fandom.com/wiki/Sony_DualSense
+  
 NB: This code is at the moment still untested on real hardware as I unforunately do not yet own a DS5 controller.
 */
 
