@@ -250,12 +250,12 @@ if (XGameInputGetBatteryInfo(i, &battery) == XGAMEINPUT_SUCCESS) {
     <td align="center">
       <img src="./test/screenshot_gui_ds4.png" width="400" />
       <br />
-      <em>Testcontroller GUI</em>
+      <em>GUI - Dualshoch 4</em>
     </td>
     <td align="center">
       <img src="./test/screenshot_gui_xbox.png" width="400" />
       <br />
-      <em>Testcontroller console</em>
+      <em>GUI - Xbox360</em>
     </td>
   </tr>
 </table>
