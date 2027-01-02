@@ -30,26 +30,37 @@ namespace {
 }
 
 void InputFusion_SDL_SetHints() {
-
     #ifdef _WIN32
-        SDL_SetHint(SDL_HINT_JOYSTICK_DIRECTINPUT, "1");                // Dinput8
-        SDL_SetHint(SDL_HINT_XINPUT_ENABLED, "1");                      // Xinput
-        SDL_SetHint(SDL_HINT_JOYSTICK_GAMEINPUT, "1");                  // GameInput
-        // NB: WGI (WinRT) and RAW Input were removed in SDL 3.6
+        SDL_SetHint(SDL_HINT_JOYSTICK_DIRECTINPUT, "1");                  // Dinput8
+        SDL_SetHint(SDL_HINT_XINPUT_ENABLED, "1");                        // Xinput
+        SDL_SetHint(SDL_HINT_JOYSTICK_GAMEINPUT, "1");                    // GameInput
+        //SDL_SetHint(SDL_HINT_JOYSTICK_WGI, "1");                        // WGI (WinRT) | Removed in SDL 3.6
+        //SDL_SetHint(SDL_HINT_JOYSTICK_RAWINPUT, "0");                   // Raw Input   | Removed in SDL 3.6
+        //SDL_SetHint(SDL_HINT_JOYSTICK_RAWINPUT_CORRELATE_XINPUT, "1");  // Raw input pulls data from WGI or XInput  
+                                                                          // Removed in SDL 3.6
     #endif
-    SDL_SetHint(SDL_HINT_JOYSTICK_HIDAPI, "1");                         // HID
+    SDL_SetHint(SDL_HINT_JOYSTICK_HIDAPI, "1");                           // HID
+    #ifdef _WIN32
+        SDL_SetHint(SDL_HINT_JOYSTICK_HIDAPI_XBOX, "0");                  // HID back end isn't functional on Windows
+                                                                          // https://github.com/libsdl-org/SDL/issues/7068
+    #else
+        SDL_SetHint(SDL_HINT_JOYSTICK_HIDAPI_XBOX, "1");
+    #endif
     SDL_SetHint(SDL_HINT_JOYSTICK_HIDAPI_PS3, "1");
     SDL_SetHint(SDL_HINT_JOYSTICK_HIDAPI_PS4, "1");
     SDL_SetHint(SDL_HINT_JOYSTICK_HIDAPI_PS5, "1");
     SDL_SetHint(SDL_HINT_JOYSTICK_ENHANCED_REPORTS, "1");
 
-    SDL_SetHint(SDL_HINT_JOYSTICK_ASYNC, "0");                         // Will this have adverse effect to our signal thread sync when enabled?
-                                                                       // https://github.com/libsdl-org/SDL/issues/15403
-                                                                       // https://github.com/libsdl-org/SDL/issues/16951
+    
+    //SDL_SetHint(SDL_HINT_JOYSTICK_THREAD, "1");                       // Xbox controllers Raw input (SDL is not running in the main thread)
+                                                                        // Removed in SDL 3.6, superseded by `SDL_HINT_JOYSTICK_ASYNC`                                                                 
+    SDL_SetHint(SDL_HINT_JOYSTICK_ASYNC, "0");                          // Will this have adverse effect to our signal thread sync when enabled?
+                                                                        // https://github.com/libsdl-org/SDL/issues/15403
+                                                                        // https://github.com/libsdl-org/SDL/issues/16951
 
-    //SDL_SetHint(SDL_HINT_JOYSTICK_DSU, "1");                         // DualShock UDP (DS4Windows, BetterJoy, etc.)
-                                                                       // SDL3 3.6
-                                                                       // https://github.com/libsdl-org/SDL/pull/14353                                                                      
+    //SDL_SetHint(SDL_HINT_JOYSTICK_DSU, "1");                          // DualShock UDP (DS4Windows, BetterJoy, etc.)
+                                                                        // https://github.com/libsdl-org/SDL/pull/14353
+                                                                        // SDL 3.6                                                                     
 }
 
 bool InputFusion_SDL_Init() {
