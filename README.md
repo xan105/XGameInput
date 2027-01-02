@@ -248,12 +248,12 @@ if (XGameInputGetBatteryInfo(i, &battery) == XGAMEINPUT_SUCCESS) {
 <table>
   <tr>
     <td align="center">
-      <img src="./test/screenshot_gui.png" width="400" />
+      <img src="./test/screenshot_gui_ds4.png" width="400" />
       <br />
       <em>Testcontroller GUI</em>
     </td>
     <td align="center">
-      <img src="./test/screenshot_console.png" width="400" />
+      <img src="./test/screenshot_gui_xbox.png" width="400" />
       <br />
       <em>Testcontroller console</em>
     </td>
