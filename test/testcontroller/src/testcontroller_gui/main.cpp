@@ -119,6 +119,32 @@ void DrawDS4DpadButton(float x, float y, float size, float angleDeg, Color color
     }
 }
 
+bool DrawButton(Rectangle bounds, const char *text, Color color)
+{
+    Vector2 mouse = GetMousePosition();
+
+    bool hovered = CheckCollisionPointRec(mouse, bounds);
+
+    // Change color when hovering
+    Color drawColor = hovered ? ColorBrightness(color, 0.2f) : color;
+
+    DrawRectangleRec(bounds, drawColor);
+
+    // Center the text
+    int textWidth = MeasureText(text, 20);
+
+    DrawText(
+        text,
+        static_cast<int>(roundf(bounds.x + (bounds.width - textWidth) / 2)),
+        static_cast<int>(roundf(bounds.y + (bounds.height - 20) / 2)),
+        20,
+        WHITE
+    );
+
+    // Return true when clicked
+    return hovered && IsMouseButtonPressed(MOUSE_BUTTON_LEFT);
+}
+
 int main()
 {
         const int screenWidth = 800;
@@ -149,6 +175,17 @@ int main()
                 // Gamepad connected
             {
 
+                Rectangle VibrationBtn = { screenWidth - 110, screenHeight - 45, 100, 40 };
+                if (DrawButton(VibrationBtn, "Rumble", GRAY))
+                {
+                    XGAMEINPUT_VIBRATION vibration{
+                      .LeftMotorSpeed    = 0.50f,
+                      .RightMotorSpeed   = 0.25f,
+                      .Duration          = 1000
+                    };
+                    XGameInputSetState(playerIndex, &vibration);
+                }
+                       
                 XGAMEINPUT_CAPABILITIES caps{};
                 if (XGameInputGetCapabilities(playerIndex, &caps) == XGAMEINPUT_SUCCESS) {
                     DrawText(TextFormat("GAMEPAD %d: %s", playerIndex, GetGamepadTypeName(caps.Type)), 10, 10, 10, BLACK);
@@ -353,6 +390,16 @@ int main()
                             DrawText(TextFormat("State: %s", GetBatteryStateName(battery.State)), 10, screenHeight - 20 , 10, BLACK);
                         }
                     }
+
+                    // Button Turn off
+                    if (caps.Flags & XGAMEINPUT_IS_WIRELESS) {
+                        Rectangle TurnOffBtn = { screenWidth - 110, screenHeight - 90, 100, 40 };
+                        if (DrawButton(TurnOffBtn, "Turn off", GRAY))
+                        {
+                            XGameInputTurnOff(playerIndex);
+                        }
+                    }
+
                 }
             }
             else
